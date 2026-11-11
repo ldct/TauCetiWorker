@@ -81,16 +81,15 @@ def drive(rc, state, log_text=""):
         Path(logf).write_text("[generality] no verdict: whatever\n" + log_text)
         return rc
 
-    orig_run, orig_sync, orig_me = tc.work_units.run_to_logfile, tc.work_units._sync_review_outbox, tc.work_units.me
+    orig_run, orig_me = tc.work_units.run_to_logfile, tc.work_units.me
     tc.work_units.run_to_logfile, tc.work_units.me = fake_run, lambda: "tester"
-    tc.work_units._sync_review_outbox = lambda *a, **k: 0
     try:
         tc.work_units.do_review(w, types.SimpleNamespace(), c, opts, bubble=False)
         return None
     except tc.config.NoProgress as e:
         return e
     finally:
-        tc.work_units.run_to_logfile, tc.work_units._sync_review_outbox, tc.work_units.me = orig_run, orig_sync, orig_me
+        tc.work_units.run_to_logfile, tc.work_units.me = orig_run, orig_me
 
 
 def main():

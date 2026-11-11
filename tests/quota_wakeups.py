@@ -272,6 +272,8 @@ def test_outer_loop_reaches_launch(*, ignore=False, stop_wait=False):
 
     with fixture(agent="claude" if ignore else "auto") as f, ExitStack() as stack:
         if ignore:
+            # 99% used is below the default hard quota reserve; this covers the soft verdict only.
+            stack.enter_context(patch.dict(os.environ, TAUCETI_QUOTA_RESERVE="0"))
 
             def http(*_args):
                 return 200, claude_payload(f.clock.now, used=100), None

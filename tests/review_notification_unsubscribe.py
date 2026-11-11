@@ -242,14 +242,13 @@ def worker(state, raises=False):
 def test_review_lifecycle():
     wu = tc.work_units
     saved = {
-        name: getattr(wu, name) for name in ("run_to_logfile", "review_in_bubble", "me", "log", "_sync_review_outbox")
+        name: getattr(wu, name) for name in ("run_to_logfile", "review_in_bubble", "me", "log")
     }
     logs = []
     wu.run_to_logfile = lambda *args: 0
     wu.review_in_bubble = lambda *args, **kwargs: 0
     wu.me = lambda: "authenticated-login"
     wu.log = logs.append
-    wu._sync_review_outbox = lambda *args: 0
     candidate = types.SimpleNamespace(pr=42, head="a" * 40, contest=None, contest_reply_id=None)
     opts = types.SimpleNamespace(work_model="codex")
     try:
