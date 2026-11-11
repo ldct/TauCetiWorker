@@ -408,6 +408,23 @@ picker in shadow mode before changing selection; track missed candidates, time t
 oldest uninspected PR and requests per productive round. This bounds discovery delays without
 turning a missing/deleted comment or a stale cache into permission to spend.
 
+### Post-review notification muting
+
+The review engine posts with the worker's GitHub credential, so GitHub subscribes that account
+to every PR it reviews. After a confirmed post, the worker mutes the PR's notification thread for
+that account: one REST `PUT /notifications/threads/{id}/subscription` with `ignored=true`, sent
+once, outside in-round retries and the durable outbox. A failure is logged and never affects the
+posted review. Every review PUTs again, because each post can re-subscribe the account.
+
+The thread ID comes from the account's repository notification list. Workers sharing one
+credential share discovered PR-to-thread IDs for 24 hours under
+`state/github-shared/notifications/<credential fingerprint>/`, so one scan of at most three pages
+of 100 notifications (including read ones) serves later reviews of every PR it saw. A scan is
+shared for 60 seconds even when it fails or misses, and a 404 forgets only that PR's thread.
+There is no unbounded history scan or GraphQL fallback; older threads are logged as not found.
+Tokens and mute outcomes are never stored. `TAUCETI_GITHUB_CACHE_BYPASS=1` or unavailable storage
+keeps the same bounded lookup, unshared. Native Forgejo sources are not muted.
+
 ## Codex accounts
 
 `--account EMAIL_OR_ID` (or `TAUCETI_ACCOUNT`) requires the Codex credential to

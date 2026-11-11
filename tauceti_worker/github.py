@@ -2055,6 +2055,126 @@ class GitHub:
             ids.pop((comment_id, emoji), None)
         return p.returncode == 0
 
+    def ignore_pr_notifications(self, pr: int) -> bool:
+        """Best-effort mute of PR *pr*'s notification thread for the personal account that just reviewed it.
+
+        The review engine posts with the worker's own GitHub credential, and GitHub subscribes the
+        author of every comment/review to the PR's thread. A busy review worker would otherwise bury
+        its operator's inbox in replies to PRs they never chose to follow.
+
+        Subscriptions are per account and per notification thread, and the thread ID is only exposed
+        by the account's notification list. Reuse a thread ID shared by workers of the same credential
+        (github_notifications), or scan at most three pages of this repository's notifications, caching
+        every PR thread seen so peer reviews of other PRs skip the scan. There is no unbounded history
+        scan and no GraphQL fallback. Then PUT ignored=true exactly ONCE: outside gh_run's retries and
+        outside the durable outbox, because an ambiguous result must never replay a write or affect the
+        already-posted review. Even a cache hit always PUTs: each posted review can re-subscribe us.
+        HTTP success alone is insufficient: GitHub must confirm ignored=true.
+        """
+        from .github_notifications import notification_threads, valid_thread_id
+        from .github_state import _sanitize
+
+        def failed(detail: str) -> bool:
+            secrets = (os.environ.get("GH_TOKEN"), os.environ.get("GITHUB_TOKEN"))
+            log(
+                f"  review #{pr}: disabling PR notifications FAILED "
+                f"({_sanitize(detail, *secrets) or 'no detail'}); review remains successful"
+            )
+            return False
+
+        with notification_threads(self.repo) as cache:
+            thread_id = cache.get(pr)
+            if thread_id is None and cache.can_refresh():
+                # Populate every valid PR on each page, including entries after
+                # our target, so reviews of different PRs can reuse this scan.
+                subject_path = re.compile(r"/repos/" + re.escape(self.repo) + r"/pulls/([0-9]{1,20})/?$", re.I)
+                try:
+                    for page in range(1, 4):
+                        try:
+                            listed = self._gh(
+                                [
+                                    "api",
+                                    "--method",
+                                    "GET",
+                                    f"/repos/{self.repo}/notifications?all=true&per_page=100&page={page}",
+                                ]
+                            )
+                        except Exception:
+                            return failed("unexpected notification lookup failure")
+                        if listed.returncode != 0:
+                            return failed(
+                                "notification lookup: " + (listed.stderr or "") + "\n" + (listed.stdout or "")
+                            )
+                        try:
+                            threads = json.loads(listed.stdout or "null")
+                        except (ValueError, TypeError):
+                            return failed("GitHub returned invalid notification JSON")
+                        if not isinstance(threads, list):
+                            return failed("GitHub returned an invalid notification list")
+                        invalid_target = False
+                        for thread in threads:
+                            if not isinstance(thread, dict):
+                                continue
+                            subject = thread.get("subject")
+                            if not (
+                                isinstance(subject, dict)
+                                and subject.get("type") == "PullRequest"
+                                and isinstance(subject.get("url"), str)
+                            ):
+                                continue
+                            match = subject_path.search(subject["url"])
+                            if not match:
+                                continue
+                            number = int(match[1])
+                            candidate = thread.get("id")
+                            if not valid_thread_id(candidate):
+                                invalid_target |= number == pr
+                                continue
+                            cache.remember(number, str(candidate))
+                        if invalid_target:
+                            return failed("GitHub returned an invalid notification thread ID")
+                        thread_id = cache.get(pr)
+                        if thread_id or len(threads) < 100:
+                            break
+                finally:
+                    cache.mark_refreshed()
+            if not thread_id:
+                return failed(
+                    "no matching PR notification thread in bounded lookup "
+                    "(at most 300 notifications; shared refresh at most once per 60s)"
+                )
+            try:
+                # `run` reaches the transport without gh_run's retries; EPHEMERAL keeps this
+                # convenience write out of the durable outbox, which would otherwise retain and
+                # reconcile it like a publication.
+                muted = run(
+                    [
+                        "gh",
+                        "api",
+                        "--method",
+                        "PUT",
+                        f"/notifications/threads/{thread_id}/subscription",
+                        "-F",
+                        "ignored=true",
+                    ],
+                    env={**os.environ, "TAUCETI_GITHUB_EPHEMERAL": "1"},
+                )
+            except Exception:
+                return failed("unexpected subscription write failure")
+            if muted.returncode != 0:
+                detail = (muted.stderr or "") + "\n" + (muted.stdout or "")
+                if re.search(r"\bHTTP\s+404\b", detail, re.I):
+                    cache.evict(pr)  # rediscover on the next review, never replay now
+                return failed("subscription write: " + detail)
+            try:
+                subscription = json.loads(muted.stdout or "null")
+            except (ValueError, TypeError):
+                return failed("GitHub returned invalid subscription JSON")
+            if not isinstance(subscription, dict) or subscription.get("ignored") is not True:
+                return failed("GitHub did not confirm ignored=true for the notification thread")
+            log(f"  review #{pr}: disabled notifications for the authenticated account (thread {thread_id})")
+            return True
+
 
 def _local_claim_path(comment_id: int, emoji: str) -> Path:
     return transport.root() / "contest-claims" / f"{int(comment_id)}-{emoji}.json"

@@ -2447,6 +2447,16 @@ def do_review(w: Worker, sv: Survey, c: Candidate, opts: RoundOpts, bubble: bool
                 forge_lease_backoff.succeeded(forge, github_started)
             provider_backoff.clear(reviewers)
             clear_review_failure(w.cfg.state, pr)
+            # The engine posted with this worker's personal GitHub credential, which subscribes that
+            # account to the PR's thread. Mute it only after the engine has confirmed its post. This is
+            # deliberately best-effort: a failure here must neither invalidate nor replay the posted
+            # review. Native Forgejo sources have no such method and are left alone.
+            mute = getattr(w.gh, "ignore_pr_notifications", None)
+            if mute is not None:
+                try:
+                    mute(pr)
+                except Exception:
+                    log(f"  review #{pr}: disabling PR notifications FAILED unexpectedly; review remains successful")
             try:
                 result = json.loads(result_file.read_text())
             except (OSError, ValueError):
