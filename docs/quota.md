@@ -72,7 +72,13 @@ bounded fifteen-minute retry against its frozen launch credential. It expires
 automatically, clears on a successful usage read, and cannot block a newly selected
 credential. A subscription refusal never consumes a PR's infrastructure-refund
 allowance. A review-engine provider refusal posts nothing and does not charge the
-PR's review-error budget.
+PR's review-error budget. When that refusal is a rate limit (a host round, whose
+engine log names the providers), every worker on the machine backs that provider
+off: five minutes, doubling per consecutive rate-limited review up to an hour,
+recorded under the operator's real home (`~/.cache/tauceti/provider-backoff`).
+`--ignore-quota` does not launch past it; the next
+successful review on that provider clears it. Unlike the refusal record above, it
+is per provider, not per credential.
 
 Loop-launched operational audit recovery retains its exemption from soft pacing,
 including when its Codex recovery provider differs from the audit provider.

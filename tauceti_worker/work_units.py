@@ -7,6 +7,7 @@ import contextlib
 import errno
 import hashlib
 import json
+import math
 import os
 import random
 import re
@@ -24,7 +25,7 @@ from urllib.parse import urlsplit
 
 from tauceti_tools.forge import ForgeError
 
-from . import credit_findings, forge_lease_backoff, peer_claims, provider_pause
+from . import credit_findings, forge_lease_backoff, peer_claims, provider_backoff, provider_pause
 from .agents import (
     AuthoringProfile,
     BuildCacheUnavailable,
@@ -2441,6 +2442,7 @@ def do_review(w: Worker, sv: Survey, c: Candidate, opts: RoundOpts, bubble: bool
             if forge := _native_forge():
                 # The engine takes its lease before any outcome it exits 0 on.
                 forge_lease_backoff.succeeded(forge, github_started)
+            provider_backoff.clear(reviewers)
             clear_review_failure(w.cfg.state, pr)
             try:
                 result = json.loads(result_file.read_text())
@@ -2513,6 +2515,22 @@ def do_review(w: Worker, sv: Survey, c: Candidate, opts: RoundOpts, bubble: bool
                 f"so it is NOT charged to any PR's review-error budget. Check the reviewer credential "
                 f"and its remaining quota; the loop resumes on its own once it clears."
             )
+            # A rate limit outlives this process: the loop's own back-off is in-process, and a fleet
+            # manager launching a fresh one-shot round every minute would otherwise walk straight back
+            # into the same limit. Record it where every worker on this machine reads it before
+            # launching that provider (provider_backoff), escalating per consecutive rate-limited round.
+            # A Bubble round's engine log stays inside the sandbox, so only a host round can tell a rate
+            # limit from the other provider-down causes; those are the pacer's hard blocks anyway.
+            try:
+                tail = logf.read_text(errors="replace")[-20000:] if not bubble else ""
+            except OSError:
+                tail = ""
+            for limited in provider_backoff.rate_limited_providers(tail, [reviewers]):
+                secs = provider_backoff.record(limited)
+                warn_red(
+                    f"review #{pr}: {limited} is rate limiting this account — "
+                    f"every worker here backs off {math.ceil(secs / 60)}m"
+                )
             raise NoProgress(f"review #{pr}: reviewer provider unavailable — machine-wide, not charged to the PR")
         else:
             if not runtime_snapshot().get("failure_reason"):

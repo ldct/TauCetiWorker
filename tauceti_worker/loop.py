@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 
+from . import provider_backoff
 from .agents import resolve_authoring_profile
 from .budget import ACCOUNTING_ERRORS, Budget, BudgetError, admission_pause
 from .claude_api import api_mode
@@ -630,6 +631,12 @@ def resolve_work_model(
         return agent
     if agent in OPENROUTER_MODELS or agent == "kiro":
         return agent
+    if agent in ("claude", "codex"):
+        # Availability, like a hard block: a provider answering 429 to every rubric is not paced past by
+        # --ignore-quota, and launching into it only buys a clone and an abort.
+        held = provider_backoff.remaining(agent)
+        if held:
+            raise NoProgress(f"{provider_backoff.describe(agent, *held)}; not launching this round")
     if ignore_quota and not quota_cmd and agent == "auto":
         raise SystemExit(
             "--ignore-quota needs an explicit paced --agent (codex/claude/agy); 'auto' can't choose without the pacer"
