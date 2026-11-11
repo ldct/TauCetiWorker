@@ -898,6 +898,38 @@ def run_round(w: Worker, opts: RoundOpts, *, use_fleet_focus=True, prepared_surv
     log(f"open PRs: {sv.status_label_line()}")
     if prepared_survey is None and (note := priority_note(sv)):
         log(note)  # multi_source logs its prepared surveys' notes once, not once per landing tier
+    # An automatic (unpinned, unfocused) round that reaches its aggregate open-PR limit re-checks it
+    # area by area: an area whose own open PRs are below the limit can still take new work, so one
+    # crowded area does not idle every automatic worker. Resolved lazily, only where the decision
+    # matters (deferring reviews, then authoring), so maintenance rounds never list areas or reread
+    # open PRs. Below the aggregate every area is below it too, so nothing is resolved there. Fleet
+    # focus keeps the shared account-wide limit (a capped focused round falls back to this global
+    # cascade), and a multi-source round (prepared_survey) keeps its cross-source aggregate, as does a
+    # round whose account also holds PRs on another project forge.
+    auto_capacity = None
+
+    def resolve_auto_capacity() -> None:
+        nonlocal auto_capacity
+        if (
+            auto_capacity is None
+            and sv.roadmap_backpressure
+            and prepared_survey is None
+            and global_pick
+            and scope in (None, "auto")
+            and want(opts.only, "roadmap")
+            and not getattr(opts, "prs", ())
+            and not opts.dry_run
+            # An operator target list or goal chooses the area itself.
+            and roadmap_targets() is None
+            and goal() is None
+            # Only positive, single-forge evidence relaxes the limit: an unknown count anywhere, or
+            # open PRs on another project forge (counted only as account totals), keep the aggregate.
+            and getattr(sv, "open_count_complete", True)
+            and not any(getattr(sv, "_account_others", {}).values())
+        ):
+            auto_capacity = auto_roadmap_capacity(w, sv)
+            sv.roadmap_backpressure = not auto_capacity.available
+
     # `--pr` scopes what this round SAYS as well as what it does. Every note below is about one named
     # PR, and pr_focus_reason repeats the ones that apply to a target anyway, so leaving them
     # unfiltered would bury the operator's answer under a report about PRs they did not ask about.
@@ -968,6 +1000,8 @@ def run_round(w: Worker, opts: RoundOpts, *, use_fleet_focus=True, prepared_surv
             except Die as exc:
                 log(f"  review: {exc}; reviewer affinity disabled for this round")
         ordered, deferred = prioritize_review_candidates(sv.reviewable.actionable, reviewer, now=stamp)
+        if deferred:
+            resolve_auto_capacity()
         # A bump review, or a priority-labelled PR's, never waits for its previous reviewer's
         # first-refusal window.
         bumps = bump_prs(sv)
@@ -1190,6 +1224,7 @@ def run_round(w: Worker, opts: RoundOpts, *, use_fleet_focus=True, prepared_surv
     selected_source = "forgejo" if current() else "github"
     destination = os.environ.get("TAUCETI_NEW_PR_FORGE", "github")
     if want(opts.only, "roadmap") and not getattr(opts, "prs", ()) and destination == selected_source:
+        resolve_auto_capacity()
         if sv.roadmap_backpressure:
             # An unknown count on some forge also holds authoring; say so rather than compare the
             # known part with the limit, unless that part already reaches it.
@@ -1203,13 +1238,18 @@ def run_round(w: Worker, opts: RoundOpts, *, use_fleet_focus=True, prepared_surv
             if claim_collision or w.selection_changed:
                 reason = "at the PR limit" if at_limit() else "while the open PR count is incomplete"
                 raise ClaimCollision(f"authoring paused {reason}; available maintenance is claimed by peers")
+            if auto_capacity is not None and auto_capacity.why:
+                raise NoProgress(auto_capacity.why)
             from .account_pressure import authoring_wait
 
             complete = getattr(sv, "open_count_complete", True)
             raise NoProgress(authoring_wait(sv.n_mine_open, sv.max_open_prs, complete=complete))
         if global_pick:
             log("No available maintenance or reviews; proceeding to roadmap authoring")
-            if scope in (None, "auto") and not opts.dry_run and roadmap_targets() is None and goal() is None:
+            if auto_capacity is not None:
+                sv.roadmap_only = random.choice(auto_capacity.available)
+                log(f"Authoring roadmap: {sv.roadmap_only} (selected after existing PR work; {auto_capacity.why})")
+            elif scope in (None, "auto") and not opts.dry_run and roadmap_targets() is None and goal() is None:
                 sv.roadmap_only = random_roadmap_area(w, focus=[])
                 log(f"Authoring roadmap: {sv.roadmap_only} (selected after existing PR work)")
         # An umbrella round authors in its drawn member; under a target list the list chooses.
@@ -4269,6 +4309,53 @@ def stage_rubrics(review_dir: Path, out_dir: Path) -> Path | None:
         # here is an infrastructure fault and must not pass in silence.
         warn_red(f"could not stage the rubric bundle ({e}); this round will read {src} file by file")
         return None
+
+
+@dataclass(frozen=True)
+class AutoRoadmapCapacity:
+    available: list[str]
+    why: str = ""
+
+
+def auto_roadmap_capacity(w, sv) -> AutoRoadmapCapacity:
+    """The non-skipped areas whose own open PRs of ours are below the open-PR limit.
+
+    Each area is counted alone, so a PR in a skipped area constrains only that area, while an open
+    roadmap PR whose area is still unknown counts against every area (roadmap_open_count), as it
+    does in the aggregate. No areas, or an unreadable open-PR list, leaves nothing available and
+    so keeps the aggregate limit: the per-area check only ever relaxes it on positive evidence."""
+    from .survey import PRInfo, roadmap_open_count
+
+    skip = roadmap_skip()
+    areas = [a for a in roadmap_areas(w.gh) if a not in skip]
+    if areas and not all_roadmaps():
+        # The same draw random_roadmap_area makes: only core roadmaps, when any are marked. Unknown
+        # core markers leave the choice to the agent there, so they keep the aggregate limit here.
+        core = roadmap_core_areas()
+        if core is None:
+            return AutoRoadmapCapacity([])
+        if core:
+            areas = [a for a in areas if a in core]
+    if not areas:
+        return AutoRoadmapCapacity([])
+    mine = getattr(sv, "_automatic_mine_open", None)
+    if mine is None:
+        # The shared service counted only a total; its mirror serves the open PRs themselves.
+        try:
+            login = sv.me_login or me()
+            mine = [p for p in map(PRInfo.from_json, w.gh.open_prs()) if not p.is_draft and p.author == login]
+        except (GitHubError, Die) as e:
+            log(f"roadmap: per-area open-PR count unavailable ({one_line(str(e), 160)}); keeping the aggregate limit")
+            return AutoRoadmapCapacity([])
+    available = [a for a in areas if roadmap_open_count(mine, a, []) < sv.max_open_prs]
+    if not available:
+        return AutoRoadmapCapacity(
+            [],
+            f"roadmap: all {len(areas)} eligible areas have >= {sv.max_open_prs} open PRs — backpressure, not authoring",
+        )
+    return AutoRoadmapCapacity(
+        available, f"{len(available)} of {len(areas)} eligible areas below {sv.max_open_prs} open PRs"
+    )
 
 
 def random_roadmap_area(w, *, focus=None, fallback=True) -> str | None:

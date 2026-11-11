@@ -46,8 +46,13 @@ list is in `tauceti work -h`. For persistent workers, see
 
 The open-PR backpressure limit follows the roadmap scope you select. A pinned
 area counts only your open PRs identified for that area; an umbrella counts
-those of its member areas outside `--roadmap-skip` together; an all-areas or
-automatic run counts roadmap PRs in every non-skipped area. Drafts, non-roadmap
+those of its member areas outside `--roadmap-skip` together; an all-areas run
+counts roadmap PRs in every non-skipped area. An automatic run applies the limit
+per area: it authors in a random eligible area holding fewer than
+`--max-open-prs` of your open PRs, and stops authoring only when every eligible
+area is at the limit. Fleet-focused slots, target lists and goals, multi-forge
+rounds, and an account with open PRs on another project forge keep the shared
+aggregate limit. Drafts, non-roadmap
 PRs, and PRs for roadmaps outside the selected scope do not consume its authoring
 limit. An open roadmap PR whose area is temporarily unknown counts conservatively
 in every scope until its area label resolves.

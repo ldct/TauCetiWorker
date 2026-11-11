@@ -1086,13 +1086,15 @@ def survey(
     if count_all_roadmaps:
         counts = getattr(compact, "author_counts", None)
         all_prs = prs if not available else ([] if counts is not None else [PRInfo.from_json(d) for d in gh.open_prs()])
+        mine = None if counts is not None else [p for p in all_prs if not p.is_draft and p.author == me()]
         sv._automatic_open_count = (
-            counts.get(me(), 0)
-            if counts is not None
-            else roadmap_open_count(
-                [p for p in all_prs if not p.is_draft and p.author == me()], "auto", sv.roadmap_skip
-            )
+            counts.get(me(), 0) if counts is not None else roadmap_open_count(mine, "auto", sv.roadmap_skip)
         )
+        # Automatic authoring re-checks an aggregate at the limit area by area (work_units.
+        # auto_roadmap_capacity), which needs our open PRs themselves. Keep them when this pass
+        # already read them; the shared service's inventory-wide author counts carry only a
+        # total, so then None leaves the per-area read to the (rare) round that needs it.
+        sv._automatic_mine_open = mine
     if deep:
         prs = [p for p in prs if (p.number in numbers if numbers else sv.covers(p))]
     sv.open_prs = prs
