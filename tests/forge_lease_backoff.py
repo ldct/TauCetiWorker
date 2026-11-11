@@ -223,7 +223,6 @@ class ReviewOutcomes(Base):
 
         with (
             patch.object(wu, "run_to_logfile", side_effect=engine),
-            patch.object(wu, "_sync_review_outbox", return_value=0),
             patch.object(wu, "me", return_value="tester"),
         ):
             return wu.do_review(w, types.SimpleNamespace(), c, types.SimpleNamespace(work_model="claude"), False)

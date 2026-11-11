@@ -1114,7 +1114,7 @@ ci="one/project"
         self.assertEqual(command[command.index("--repo") + 1], self.repo.key)
         self.assertEqual(command[command.index("--expect-head") + 1], "a" * 40)
         self.assertIn("--post", command)
-        self.assertIn("--no-sync", command)
+        self.assertIn("--no-archive", command)
 
     def test_contest_claims_on_forgejo(self):
         from tauceti_worker.forgejo_worker import ForgejoWorkerSource

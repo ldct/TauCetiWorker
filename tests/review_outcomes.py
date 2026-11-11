@@ -24,7 +24,7 @@ HEAD = "a" * 40
 
 def drive(directory, result, *, bubble=False):
     values = {"review-err-42": 2}
-    busted, synced, events = [], [], []
+    busted, events = [], []
     w = SimpleNamespace(
         gh=SimpleNamespace(repo="org/project"),
         cfg=SimpleNamespace(state=directory, logdir=directory, store_dir=directory / "store", wid="w"),
@@ -50,7 +50,6 @@ def drive(directory, result, *, bubble=False):
         patch.object(wu, "run_to_logfile", side_effect=engine),
         patch.object(wu, "review_in_bubble", side_effect=engine),
         patch.object(wu, "me", return_value="tester"),
-        patch.object(wu, "_sync_review_outbox", side_effect=lambda *_: synced.append(True) or 0),
         patch.object(activity, "emit", side_effect=lambda kind, **kw: events.append((kind, kw))),
     ):
         round = Round("w")
@@ -58,19 +57,19 @@ def drive(directory, result, *, bubble=False):
         rc = wu.do_review(w, None, c, opts, bubble)
         round.finish(NoProgress("other candidates exhausted") if rc is None else None)
     assert not target.exists(), "result files must be removed after every invocation"
-    return rc, values, busted, synced, events
+    return rc, values, busted, events
 
 
 with tempfile.TemporaryDirectory() as tmp:
     directory = Path(tmp)
     for bubble in (False, True):
-        rc, values, busted, synced, events = drive(directory, {"head_sha": HEAD, "changed": False}, bubble=bubble)
-        assert rc is None and values["review-err-42"] == 0 and busted == [42] and not synced
+        rc, values, busted, events = drive(directory, {"head_sha": HEAD, "changed": False}, bubble=bubble)
+        assert rc is None and values["review-err-42"] == 0 and busted == [42]
         finish = next(v for k, v in events if k == "round_finished")
         assert finish["round_type"] == "no-work" and finish["outcome"] != "completed"
     for result in ({"head_sha": HEAD, "changed": True}, {"head_sha": "other", "changed": False}, None, []):
-        rc, values, busted, synced, _ = drive(directory, result)
-        assert rc == 0 and values["review-err-42"] == 0 and synced and busted == [42]
+        rc, values, busted, _ = drive(directory, result)
+        assert rc == 0 and values["review-err-42"] == 0 and busted == [42]
     # The real host launcher passes the same path to the engine, including streaming mode.
     with (
         patch.object(agents, "run_process", return_value=SimpleNamespace(returncode=0)) as run,

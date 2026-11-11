@@ -138,7 +138,6 @@ class Base(unittest.TestCase):
         (w.cfg.state / "store").mkdir(parents=True, exist_ok=True)
         with (
             patch.object(wu, "run_to_logfile", return_value=rc),
-            patch.object(wu, "_sync_review_outbox", return_value=0),
             patch.object(wu, "me", return_value="tester"),
             patch.object(claude_api, "CURRENT_CONTEXT", context),
         ):

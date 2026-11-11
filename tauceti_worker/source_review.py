@@ -37,7 +37,7 @@ def main():
             "--reviewer",
             args.reviewer,
             "--post",
-            "--no-sync",
+            "--no-archive",
         )
     ).returncode
 

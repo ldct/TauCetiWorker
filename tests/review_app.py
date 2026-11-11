@@ -360,7 +360,6 @@ class Review(unittest.TestCase):
             candidate = SimpleNamespace(pr=42, head="a" * 40, contest=None, contest_reply_id=None)
             with (
                 patch.object(work_units, "run_to_logfile", side_effect=run),
-                patch.object(work_units, "_sync_review_outbox", return_value=0),
                 patch.object(work_units, "review_publisher", return_value="tauceti-ai-for-science"),
                 patch.object(review_app, "routes", return_value=routed),
                 patch.object(

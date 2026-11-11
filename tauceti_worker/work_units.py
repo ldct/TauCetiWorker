@@ -118,7 +118,7 @@ from .constants import (
     TAUCETI,
 )
 from .excerpt import ends
-from .github import GitHub, GitHubError, can_push, claims_repo, ensure_fork, gh_run, me, review_publisher
+from .github import GitHub, GitHubError, claims_repo, ensure_fork, gh_run, me, review_publisher
 from .github_state import enabled as github_state_enabled
 from .intentions import avoid_list
 from .paths import CLAIM_SH, HERE
@@ -2367,7 +2367,10 @@ def do_review(w: Worker, sv: Survey, c: Candidate, opts: RoundOpts, bubble: bool
                         "--store",
                         str(w.cfg.store_dir),
                         "--post",
-                        "--no-sync",
+                        # Worker reviews do not archive: no <store>/outbox, no TauCetiData push and
+                        # no permission probe. The posted scoreboard is the only verdict auto-merge
+                        # reads; local results and the scoreboard/thread ledger are unaffected.
+                        "--no-archive",
                         *strict_file_flags,
                         "--reviewer",
                         reviewers,
@@ -2462,25 +2465,6 @@ def do_review(w: Worker, sv: Survey, c: Candidate, opts: RoundOpts, bubble: bool
 
                 select("no-work")
                 return None
-            # The engine archived this round's records to <store>/outbox but did NOT push (--no-sync).
-            # Publish them to TauCetiData with the host's creds. The posted scoreboard is the live
-            # auto-merge verdict; TauCetiData is the analytics/provenance archive, so a sync failure is
-            # visible and non-lossy but must not turn a successfully posted review into failed work.
-            try:
-                srv = _sync_review_outbox(w, pr)
-            except Exception as error:
-                log(f"review #{pr}: archive retained for retry ({type(error).__name__})")
-                srv = 1
-            if srv != 0:
-                # A push-capable host hit an archive outage (auth, network, remote, or local checkout).
-                # Keep the records for the next review's whole-outbox retry and warn, but continue the
-                # successful review path: the scoreboard already landed and can drive auto-merge.
-                warn_red(
-                    f"review #{pr}: review posted and counts for auto-merge, but publishing its "
-                    f"analytics/provenance records to TauCetiData FAILED — records kept in "
-                    f"{w.cfg.store_dir / 'outbox'}. This archive failure is NOT charged to the PR; "
-                    f"check the host's git/gh credentials. A later review retries the whole outbox."
-                )
             if c.contest:
                 # The engine advanced replies_through in the new scoreboard (the durable per-reply
                 # watermark); rs.bust below re-fetches it, so this contest won't re-fire once the 👀
@@ -2501,7 +2485,7 @@ def do_review(w: Worker, sv: Survey, c: Candidate, opts: RoundOpts, bubble: bool
         elif rc == REVIEW_PROVIDER_DOWN_EXIT:
             # The engine stopped because the reviewer's provider is unusable — a revoked credential or
             # an exhausted subscription window — and it deliberately posted nothing (TauCetiReview#117).
-            # That is MACHINE-WIDE in the same sense as an archive service outage: the next
+            # That is MACHINE-WIDE: the next
             # PR the loop picks would abort identically, so charging it to whichever PR happened to be
             # this round's candidate is charging a PR for someone else's outage. Enough of them bring
             # that PR to MAX_REVIEW_ERRORS, where it is closed or dropped from review candidacy, for a
@@ -2595,55 +2579,6 @@ def _settle_review_provider_pause(w: Worker, pr: int, reviewers: str, rc: int) -
         log(f"  review #{pr}: the Claude API served this review; claude/api reviews resume host-wide")
     else:
         provider_pause.release(w.cfg.wid)
-
-
-def _sync_review_outbox(w: Worker, pr: int) -> int:
-    """Drain the worker's review outbox into TauCetiData using the host's gh/git creds. Reviews run
-    with --no-sync (a bubble can't push to TauCetiData), so the host publishes here. Returns the
-    engine rc: nonzero means the push failed after archive.sync's retries (the outbox is preserved
-    write-if-absent, so a later round re-drains it). An empty outbox is a no-op — a round that
-    produced no new records is not a publish failure."""
-    outbox = w.cfg.store_dir / "outbox"
-    if not outbox.is_dir() or not any(p.is_file() for p in outbox.rglob("*")):
-        return 0
-    # A contributor without write access to TauCetiData cannot push archive records there. The review
-    # itself already counts through its posted scoreboard; retain the records locally for a future
-    # contributor-publishing path without treating archival as operational review state.
-    # The maintainer's identity returns push=true, so the sync below runs and a genuine outage still
-    # surfaces loudly. A failed/ambiguous check falls through to the sync (preserving the loud-fail).
-    archive_repo = os.environ.get("TAUCETI_DATA_REPO", "TauCetiProject/TauCetiData")
-    if not archive_repo:
-        return 0
-    from .review_runtime import resolve
-    from .worker_sources import shared_github_environment
-
-    # Archive permissions belong to the archive's forge. A selected content
-    # source must not redirect this check to a same-named native repository.
-    with shared_github_environment(required=False):
-        if can_push(archive_repo) is False:
-            log(
-                f"  review #{pr}: no write access to TauCetiData — review posted and counts for "
-                f"auto-merge; analytics/provenance records kept in {outbox}"
-            )
-            return 0
-        runtime = getattr(w, "review_runtime", None) or resolve(w.cfg)
-        argv = runtime.command(pr, "--sync-only", "--store", w.cfg.store_dir)
-        # Capture sync details; keep a diagnostic log on failure.
-        if os.environ.get("TAUCETI_STREAM"):
-            return subprocess.run(argv).returncode
-        p = subprocess.run(argv, capture_output=True, text=True)
-    if p.returncode == 0:
-        m = re.search(r"synced (\d+) file", (p.stdout or "") + (p.stderr or ""))
-        log(f"  review #{pr}: synced {m.group(1) if m else '?'} record(s) to TauCetiData")
-    else:
-        logf = w.cfg.logdir / f"sync-{pr}-{time.strftime('%Y%m%d-%H%M%S')}.log"
-        try:
-            w.cfg.logdir.mkdir(parents=True, exist_ok=True)
-            logf.write_text((p.stdout or "") + (p.stderr or ""))
-            log(f"  review #{pr}: TauCetiData sync FAILED (rc={p.returncode}); detail → {logf}")
-        except OSError:
-            log(f"  review #{pr}: TauCetiData sync FAILED (rc={p.returncode})")
-    return p.returncode
 
 
 def _refund_infra_failure(w, c, label: str, charged: tuple[str, ...]) -> None:
