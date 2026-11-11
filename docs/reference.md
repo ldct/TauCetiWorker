@@ -512,6 +512,8 @@ Most variables are tuning knobs with sane defaults.
 | `TAUCETI_BUBBLE` | `bubble` (else `uvx` for dry-run probes only) | Override the Bubble executable. |
 | `TAUCETI_BUBBLE_HOME` | per-worker cache dir | Override the private bubble home. |
 | `TAUCETI_REVIEW_ENGINE_DIR` | — | Use a local `tauceti-review` checkout instead of fetching the engine. |
+| `TAUCETI_REVIEW_SOURCE` | TauCetiReview `main` on GitHub | Run the review engine from a uv-style Git source, `git+<url>[@<ref>]` (e.g. `git+file:///home/me/TauCetiReview@my-branch` or a fork), so an engine fix runs before it merges upstream. Re-fetched into a worker-owned snapshot each review; `TAUCETI_REVIEW_ENGINE_DIR` takes precedence and `TAUCETI_REVIEW_REF` is ignored. |
+| `TAUCETI_PROGRESS_SOURCE` | the pinned `TAUCETI_PROGRESS_REPO@TAUCETI_PROGRESS_REF` | Run `tauceti-progress` from a uv source URL (a local or forked TauCetiProgress, e.g. `git+file:///home/me/TauCetiProgress@my-branch`). An override has its own uvx cache, is refreshed on every call, and has its own progress error budget; published reports still carry `TAUCETI_PROGRESS_REF` as their version. |
 | `TAUCETI_POLL` | `300` | Seconds between quota checks while the loop waits. |
 | `TAUCETI_ROUND_TIMEOUT` | `21600` | Hard safety cap per round (seconds), against a hung agent or tool: the loop kills the round's process group and abandons the round. Work, including verification, finishes inside the round; nothing is checkpointed or continued. |
 | `TAUCETI_INTERROUND` | `2` | Minimum gap after a productive round (seconds). |

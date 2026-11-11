@@ -3,10 +3,22 @@
 The source shim already supplies Tools. The review engine is Python source, so
 the existing on-demand checkout works in both a shim and an installed Worker;
 neither needs another distribution/pin in the launcher's inline dependencies.
+
+Engine selection, most specific first:
+
+- ``TAUCETI_REVIEW_ENGINE_DIR``: run a local working tree as-is (pre-merge testing).
+- ``TAUCETI_REVIEW_SOURCE``: a uv-style Git source, ``git+<url>[@<ref>]`` — e.g.
+  ``git+file:///home/me/TauCetiReview@my-branch`` or a fork on GitHub — so an operator can
+  run an engine fix on this host before it is merged upstream. The ref may be a branch, so
+  it is re-fetched into a worker-owned snapshot on every resolve; the operator's own
+  checkout is never used as the engine's working tree. Unset: TauCetiReview on GitHub.
+- ``TAUCETI_REVIEW_REF``: an exact TauCetiReview commit on GitHub.
+- otherwise TauCetiReview's main branch.
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import subprocess
@@ -37,8 +49,44 @@ def engine_directory(cfg) -> Path:
     override = os.environ.get("TAUCETI_REVIEW_ENGINE_DIR")
     if override:
         return Path(override).resolve()
+    source = os.environ.get("TAUCETI_REVIEW_SOURCE")
+    if source:
+        # One snapshot per configured source string, so switching sources never reuses another's tree.
+        key = hashlib.sha256(source.encode()).hexdigest()[:16]
+        return cfg.state / "refs" / f"review-engine-source-{key}"
     revision = os.environ.get("TAUCETI_REVIEW_REF")
     return cfg.state / "refs" / ("review-engine" + ("-" + revision if revision else ""))
+
+
+def parse_source(source):
+    """Split a uv-style ``git+<url>[@<ref>]`` into (url, ref or None).
+
+    The ref is whatever follows the last ``@`` in the URL's path, so a user in the authority
+    (``git+ssh://git@host/...``) is not mistaken for one, and branch names may contain ``/``.
+    """
+    match = re.fullmatch(r"(?:git\+)?(?P<url>[a-z][a-z0-9+.-]*://[^/]*(?:/[^@]*)?)(?:@(?P<ref>[^@]+))?", source)
+    if not match:
+        raise NoProgress("TAUCETI_REVIEW_SOURCE must be a Git URL such as git+file:///path/TauCetiReview@branch")
+    return match["url"], match["ref"]
+
+
+def _fetch_source(source, directory):
+    """Refresh a worker-owned detached snapshot of the configured engine source."""
+    url, ref = parse_source(source)
+    directory.mkdir(parents=True, exist_ok=True)
+    commands = (
+        ["git", "init", "-q", str(directory)],
+        ["git", "-C", str(directory), "fetch", "-q", "--no-tags", "--depth=1", url, ref or "HEAD"],
+        ["git", "-C", str(directory), "checkout", "-q", "--force", "--detach", "FETCH_HEAD"],
+        ["git", "-C", str(directory), "clean", "-fdxq"],
+    )
+    for command in commands:
+        try:
+            result = subprocess.run(command, capture_output=True, timeout=300)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise NoProgress(f"review engine source unavailable ({type(error).__name__})") from error
+        if result.returncode:
+            raise NoProgress(f"configured review engine source {source!r} could not be prepared")
 
 
 def resolve(cfg):
@@ -47,11 +95,15 @@ def resolve(cfg):
     from .worker_sources import shared_github_environment
 
     override = os.environ.get("TAUCETI_REVIEW_ENGINE_DIR")
+    source = os.environ.get("TAUCETI_REVIEW_SOURCE") if not override else None
     revision = os.environ.get("TAUCETI_REVIEW_REF")
-    if revision and not re.fullmatch(r"[0-9a-f]{40}", revision):
+    if revision and not source and not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise NoProgress("review engine revision must be an exact configured commit")
     directory = engine_directory(cfg)
-    if not override:
+    if source:
+        with shared_github_environment(required=False):
+            _fetch_source(source, directory)
+    if not override and not source:
         with shared_github_environment(required=False):
             if revision:
                 directory.mkdir(parents=True, exist_ok=True)

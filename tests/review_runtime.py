@@ -73,6 +73,65 @@ class ReviewRuntime(unittest.TestCase):
         with patch.dict(os.environ, {"TAUCETI_REVIEW_REF": "floating-branch"}), self.assertRaises(NoProgress):
             review_runtime.resolve(SimpleNamespace(state=Path("/unused")))
 
+    def test_configured_source_runs_a_fresh_snapshot_of_a_moving_branch(self):
+        import subprocess
+
+        def git(*args, cwd):
+            subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            upstream = self.engine(root / "TauCetiReview")
+            (upstream / "rubrics/correctness.md").write_text("rubric")  # Git does not track empty directories
+            git("init", "-q", "-b", "main", cwd=upstream)
+            git(
+                "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "main", cwd=upstream
+            )
+            git("checkout", "-q", "-b", "local/fix", cwd=upstream)
+            git("add", ".", cwd=upstream)
+            git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "fix", cwd=upstream)
+            git("checkout", "-q", "main", cwd=upstream)  # the operator's tree is elsewhere; it must not matter
+            state = root / "state"
+            environment = {
+                "TAUCETI_REVIEW_SOURCE": f"git+file://{upstream}@local/fix",
+                "TAUCETI_REVIEW_ENGINE_DIR": "",
+                "TAUCETI_REVIEW_REF": "",
+            }
+            with (
+                patch.dict(os.environ, environment),
+                patch("tauceti_worker.agents.fetch_ref", side_effect=AssertionError("default engine fetched")),
+            ):
+                first = review_runtime.resolve(SimpleNamespace(state=state))
+                self.assertNotEqual(first.directory.resolve(), upstream.resolve())
+                self.assertTrue(first.directory.is_relative_to(state))
+                self.assertEqual(first.command()[1], str(first.directory / "runner/cli.py"))
+                git("checkout", "-q", "local/fix", cwd=upstream)
+                (upstream / "runner/cli.py").write_text('print("fixed")')
+                git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "more", cwd=upstream)
+                second = review_runtime.resolve(SimpleNamespace(state=state))
+            head = subprocess.run(["git", "-C", str(upstream), "rev-parse", "HEAD"], capture_output=True, text=True)
+            self.assertEqual(second.directory, first.directory)
+            self.assertNotEqual(second.revision, first.revision)
+            self.assertEqual(second.revision, head.stdout.strip())
+            self.assertEqual((second.directory / "runner/cli.py").read_text(), 'print("fixed")')
+
+            with patch.dict(os.environ, {**environment, "TAUCETI_REVIEW_SOURCE": f"git+file://{root}/missing@x"}):
+                with self.assertRaises(NoProgress):
+                    review_runtime.resolve(SimpleNamespace(state=state))
+
+    def test_source_parsing_keeps_slashed_branches_and_authority_users(self):
+        parse = review_runtime.parse_source
+        self.assertEqual(
+            parse("git+file:///home/me/TauCetiReview@local/claude-oauth-token"),
+            ("file:///home/me/TauCetiReview", "local/claude-oauth-token"),
+        )
+        self.assertEqual(
+            parse("git+https://github.com/me/TauCetiReview"), ("https://github.com/me/TauCetiReview", None)
+        )
+        self.assertEqual(parse("git+ssh://git@github.com/me/Review@main"), ("ssh://git@github.com/me/Review", "main"))
+        with self.assertRaises(NoProgress):
+            parse("/just/a/path")
+
     def test_pending_work_recognizes_both_plan_names_and_unchanged_completion(self):
         import json
 
