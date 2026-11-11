@@ -10,6 +10,7 @@ import _isolated_state  # noqa: F401  (first: see tests/_isolated_state.py)
 # isort: split
 import contextlib
 import os
+import shlex
 import sys
 import tempfile
 import types
@@ -93,6 +94,10 @@ opts = types.SimpleNamespace()
 os.environ.pop("TAUCETI_REVIEW_CODEX_MODEL", None)
 agents._review_in_bubble(w, 470, "abc123", "codex", opts)
 check("bubble: unset -> no --codex-model, engine default stands", "--codex-model" not in captured["inner"])
+engine_argv = shlex.split(captured["inner"])
+check("bubble: engine still posts the scoreboard", "--post" in engine_argv)
+check("bubble: engine disables archive creation and uploads", "--no-archive" in engine_argv)
+check("bubble: obsolete archive sync flags are absent", not {"--no-sync", "--sync-only"}.intersection(engine_argv))
 check("bubble: codex reviewer still seeds codex creds", captured["cred"] == "codex")
 
 os.environ["TAUCETI_REVIEW_CODEX_MODEL"] = "gpt-5.6-terra"
@@ -133,7 +138,6 @@ agents._review_mathlib_source = lambda cfg, head: contextlib.nullcontext(None)
 # --- host: exercise the actual do_review command construction without a provider/network ----------
 host_commands = []
 work_units.run_to_logfile = lambda argv, *_: host_commands.append(argv) or 0
-work_units._sync_review_outbox = lambda *_: 0
 work_units.clear_review_failure = lambda *_: None
 work_units.me = lambda: "tester"
 w.cfg.logdir = tmp

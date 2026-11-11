@@ -152,7 +152,6 @@ class StateRepair(unittest.TestCase):
             patch.object(work, "run_to_logfile", return_value=REVIEW_HEAD_CHANGED_EXIT),
             patch.object(work, "me", return_value="tester"),
             patch.object(state, "refresh_pr", return_value=dict(status="ok")),
-            patch.object(work, "_sync_review_outbox", side_effect=AssertionError("false review completion")),
         ):
             self.assertIsNone(work.do_review(self.w, None, c, SimpleNamespace(work_model="claude"), False))
         self.assertEqual(self.counters.read("review-err-7"), 2)
