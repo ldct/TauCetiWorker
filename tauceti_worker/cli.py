@@ -148,6 +148,7 @@ from .quota import (
     normalize_claude_usage_credentials,
     pace_env,
     parse_pace_curve,
+    parse_quota_reserve,
 )
 from .review_state import ReviewState
 from .round import Claims, RoundContext, cmd_heartbeat
@@ -215,6 +216,7 @@ environment (each flag overrides its matching variable; full reference linked be
   TAUCETI_QUOTA_CMD      default for --quota-cmd
   TAUCETI_PACE           pacing curve "t:b,..." (default = 60:40); see --pace
   TAUCETI_PACE_CLAUDE / _CODEX   pacing curve for one provider's windows (default = TAUCETI_PACE)
+  TAUCETI_QUOTA_RESERVE  minimum quota left before launches stop (default = 10)
   TAUCETI_AUTHORING_CODEX_MODEL / _EFFORT   exact Codex authoring profile
   TAUCETI_AUTHORING_CLAUDE_MODEL / _EFFORT exact Claude authoring profile
   TAUCETI_STREAM=1       same as --stream
@@ -507,7 +509,8 @@ def add_work_flags(p: argparse.ArgumentParser) -> None:
         dest="ignore_quota",
         action="store_true",
         help="ignore pacing and allow work through transient usage-telemetry outages; known exhaustion, "
-        "credential rejection and malformed usage still block (needs an explicit --agent codex|claude)",
+        "the quota reserve, credential rejection and malformed usage still block (needs an explicit "
+        "--agent codex|claude)",
     )
     p.add_argument("--loop-paced", action="store_true", help=argparse.SUPPRESS)
     # Accepted for older loop parents; new rounds ignore this retired internal flag.
@@ -553,6 +556,15 @@ def add_work_flags(p: argparse.ArgumentParser) -> None:
             f"without one of its own follows --pace. Overrides ${pace_env(provider)} for this run "
             "(inherited by loop children)",
         )
+    p.add_argument(
+        "--quota-reserve",
+        dest="quota_reserve",
+        default=None,
+        metavar="PERCENT",
+        help="stop launching subscription agents when any quota window has less than this percentage "
+        "remaining (default: 10; 0 disables the reserve). This is a hard guard and --ignore-quota does "
+        "not bypass it. Overrides $TAUCETI_QUOTA_RESERVE for this run (inherited by loop children)",
+    )
     p.add_argument(
         "--worker-id",
         dest="worker_id",
@@ -1064,6 +1076,26 @@ def resolve_pace(cmd: str | None, args) -> None:
     os.environ.update(overrides)
 
 
+def resolve_quota_reserve(cmd: str | None, args) -> None:
+    """Validate and install the hard remaining-quota launch floor, as resolve_pace does the curve: a
+    malformed value fails loudly rather than silently becoming the default, and a `work`/`_round`
+    --quota-reserve is written to $TAUCETI_QUOTA_RESERVE so the pacer and loop children read it."""
+    override = getattr(args, "quota_reserve", None) if cmd in ("work", "_round") else None
+    raw, source = (
+        (override, "--quota-reserve")
+        if override is not None
+        else (os.environ.get("TAUCETI_QUOTA_RESERVE"), "$TAUCETI_QUOTA_RESERVE")
+    )
+    parsed = None
+    if raw is not None and (override is not None or str(raw).strip()):
+        try:
+            parsed = parse_quota_reserve(raw)
+        except ValueError as e:
+            raise Die(f"{source}: {e}") from None
+    if override is not None:
+        os.environ["TAUCETI_QUOTA_RESERVE"] = str(parsed)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     from tauceti_tools.project import conf_argument
@@ -1134,6 +1166,7 @@ def main(argv: list[str] | None = None) -> int:
         raise Die(str(error)) from None
 
     resolve_pace(cmd, args)
+    resolve_quota_reserve(cmd, args)
     for field, variable in (
         ("github_state_url", "TAUCETI_GITHUB_STATE_URL"),
         ("github_state_token_file", "TAUCETI_GITHUB_STATE_TOKEN_FILE"),
@@ -1655,7 +1688,8 @@ def cmd_work(args, *, only: list[str], agent: str, one_round: bool, prs: tuple[i
     # --auto-refresh likewise, so a loop child renews on the same authority the driver was given.
     if getattr(args, "auto_refresh", None):
         os.environ["TAUCETI_AUTO_REFRESH"] = "1"
-    # --pace is settled in resolve_pace, before dispatch, together with the environment it overrides.
+    # --pace and --quota-reserve are settled before dispatch (resolve_pace, resolve_quota_reserve),
+    # together with the environment values they override, so loop children inherit the exact policy.
     # --stream restores live agent output (default redirects it to a log file). Set in the env so loop
     # children inherit it.
     if getattr(args, "stream", False):

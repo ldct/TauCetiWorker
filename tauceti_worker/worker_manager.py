@@ -35,7 +35,7 @@ from .config import positive_integer, security_audit_problem, validate_extra_roa
 from .constants import AGENTS, ALLOWED_TASKS, DRAIN_SIGNAL, EX_HALTED, EXPLICIT_TASKS, MAX_OPEN_PRS
 from .github import unselected_github_env, validate_github_account
 from .paths import HERE, ensure_ssl_cert_file, entry_cmd, fleet_dir, self_argv, self_env
-from .quota import PACE_PROVIDERS, effective_pace_specs, pace_env, parse_pace_curve
+from .quota import PACE_PROVIDERS, effective_pace_specs, pace_env, parse_pace_curve, parse_quota_reserve
 from .round import signal_group
 from .runtime_status import STATUS_ENV, StatusPublisher, atomic_json, read_json
 from .runtime_status import update_status as update_status
@@ -81,6 +81,7 @@ _WORKER_KEYS = {
     "pace_claude",
     "pace_codex",
     "pace_agy",
+    "quota_reserve",
     "stream",
     "isolate_home",
     "restart",
@@ -300,6 +301,18 @@ def _pacing_environment(spec: dict, inherited=None) -> dict:
     return values
 
 
+def _quota_reserve(value, where: str) -> float | None:
+    """The hard remaining-quota floor, checked at the configuration boundary like _pace."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise WorkersError(f"{where} must be a number from 0 to 100")
+    try:
+        return parse_quota_reserve(value)
+    except ValueError as e:
+        raise WorkersError(f"{where}: {e}") from None
+
+
 # Names the manager or the worker's own bootstrap owns. Setting one from the config would break the
 # thing it configures, and the failure would read as a worker bug rather than a configuration error:
 # the first four decide which state file the worker heartbeats into, whether it knows it is managed,
@@ -390,6 +403,7 @@ class WorkerSpec:
     pace_claude: str | None = None
     pace_codex: str | None = None
     pace_agy: str | None = None
+    quota_reserve: float | None = None
     stream: bool = False
     isolate_home: bool = False
     restart: str = "always"
@@ -483,6 +497,7 @@ class WorkerSpec:
             pace_claude=_pace(raw.get("pace_claude"), f"workers[{index}].pace_claude"),
             pace_codex=_pace(raw.get("pace_codex"), f"workers[{index}].pace_codex"),
             pace_agy=_pace(raw.get("pace_agy"), f"workers[{index}].pace_agy"),
+            quota_reserve=_quota_reserve(raw.get("quota_reserve"), f"workers[{index}].quota_reserve"),
             stream=_boolean(raw.get("stream", False), f"workers[{index}].stream"),
             isolate_home=_boolean(raw.get("isolate_home", False), f"workers[{index}].isolate_home"),
             restart=restart,
@@ -599,6 +614,7 @@ class WorkerSpec:
             "pace_claude",
             "pace_codex",
             "pace_agy",
+            "quota_reserve",
         ):
             item = getattr(self, name)
             if item is not None:
@@ -673,6 +689,7 @@ class WorkerSpec:
             (self.pace_claude, "--pace-claude"),
             (self.pace_codex, "--pace-codex"),
             (self.pace_agy, "--pace-agy"),
+            (None if self.quota_reserve is None else f"{self.quota_reserve:g}", "--quota-reserve"),
         ):
             if field is not None:
                 argv += [flag, field]
@@ -725,6 +742,8 @@ def _toml_value(value) -> str:
         return "true" if value else "false"
     if isinstance(value, int):
         return str(value)
+    if isinstance(value, float) and math.isfinite(value):
+        return repr(value)  # always carries a `.` or exponent, so TOML reads it back as a float
     if isinstance(value, str):
         return json.dumps(value, ensure_ascii=False)
     if isinstance(value, list):
@@ -1895,6 +1914,8 @@ def _worker_configuration_lines(item: dict, width: int) -> list[str]:
             curves = effective_pace_specs(_pacing_environment(spec, inherited={}))
         label = "effective" if running else "configured"
         pacing += f" · {label} curves: " + ", ".join(f"{provider} {curves[provider]}" for provider in PACE_PROVIDERS)
+    if spec.get("quota_reserve") is not None:
+        pacing += f" · reserve {spec['quota_reserve']:g}%"
     lines.extend(_status_field("pacing", [pacing], width))
 
     # Worth stating rather than leaving implicit: this worker rotates the operator's credentials.
@@ -2629,6 +2650,7 @@ def parse_legacy_config(path: Path) -> list[WorkerSpec]:
                 "--author-model": "author_model",
                 "--author-effort": "author_effort",
                 "--pace": "pace",
+                "--quota-reserve": "quota_reserve",
             }.get(token)
             if key is None:
                 raise WorkersError(f"{path}:{number}: unsupported legacy argument {token}")
@@ -2751,6 +2773,11 @@ def add_workers_parser(subparsers) -> None:
     add.add_argument("--pace", help="soft pacing curve as time%%:budget%% points, e.g. 0:10,50:70,90:90")
     for provider in PACE_PROVIDERS:
         add.add_argument(f"--pace-{provider}", help=f"soft pacing curve for {provider}'s windows only")
+    add.add_argument(
+        "--quota-reserve",
+        type=float,
+        help="minimum percentage to keep unused in every subscription quota window (default: 10)",
+    )
     add.add_argument("--stream", action="store_true", help="keep the agent transcript in the console log")
     add.add_argument(
         "--isolate-home",
@@ -2869,6 +2896,7 @@ def cmd_workers(args) -> int:
                     "pace_claude",
                     "pace_codex",
                     "pace_agy",
+                    "quota_reserve",
                 ):
                     value = getattr(args, key, None)
                     if value is not None:

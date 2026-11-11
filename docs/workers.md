@@ -392,6 +392,7 @@ other top-level key is an error, as is any unrecognized field inside a
 | `author_effort` | string | unset | Authoring reasoning effort for Codex, Claude, Antigravity, or Kiro. Requires an explicit `agent` |
 | `pace` | string | unset | Pacing curve as `time%:budget%` points, for example `0:10,50:70,90:90`; rejected by `apply --check` if malformed |
 | `pace_claude`, `pace_codex`, `pace_agy` | string | unset | Pacing curve for that provider's windows only, in the form `pace` takes and checked the same way. A provider without one follows `pace` |
+| `quota_reserve` | number | `10` | Minimum percentage to keep unused in every subscription quota window. Launches stop below it; `0` disables the reserve. This hard guard still applies with `ignore_quota` |
 | `stream` | bool | `false` | Keep the agent transcript in the console log instead of a separate file |
 | `isolate_home` | bool | `false` | Force credential isolation for the id `default`; every other id already enables it |
 | `restart` | string | `"always"` | `always` after any exit, `on-failure` after a nonzero exit, or `never`; explicit restart and re-enable still work |
@@ -978,6 +979,7 @@ entry with `enabled = true`.
 | `--author-effort EFFORT` | `author_effort`; Codex, Claude, Antigravity, or Kiro only |
 | `--pace CURVE` | `pace` |
 | `--pace-claude CURVE`, `--pace-codex CURVE`, `--pace-agy CURVE` | `pace_claude`, `pace_codex`, `pace_agy` |
+| `--quota-reserve PERCENT` | `quota_reserve` |
 | `--stream` | `stream` |
 | `--isolate-home` | `isolate_home`; useful when the id is `default` |
 
