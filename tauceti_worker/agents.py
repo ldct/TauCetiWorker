@@ -1198,14 +1198,22 @@ _STDIN_PROMPT_PROVIDERS = frozenset({"claude", "codex", "agy"})
 
 
 def prompt_on_stdin(prompt: str, profile: AuthoringProfile | str) -> bool:
-    """Whether this prompt must reach the agent on stdin rather than in argv."""
+    """Whether this prompt must reach the agent on stdin rather than in argv.
+
+    Codex always takes it on stdin (`codex exec -`), whatever its length: authoring prompts are full of
+    absolute paths, and endpoint-security products that inspect process command lines misread those
+    as executables being launched. Keeping the prompt out of argv also keeps it out of `ps`. Claude
+    only moves to stdin above ``PROMPT_ARGV_LIMIT``."""
     provider = _authoring_profile(profile).provider
+    if provider == "codex":
+        return True
     return provider in _STDIN_PROMPT_PROVIDERS and len(prompt.encode("utf-8", errors="replace")) > PROMPT_ARGV_LIMIT
 
 
 def host_agent_launch(prompt: str, profile: AuthoringProfile | str) -> tuple[list[str], dict, str | None]:
-    """``host_agent_argv`` plus the text to write on the agent's stdin: the prompt itself when it is
-    too long for one argv string (``PROMPT_ARGV_LIMIT``), else None and the prompt stays in argv."""
+    """``host_agent_argv`` plus the text to write on the agent's stdin: the prompt itself for Codex or
+    when it is too long for one argv string (``PROMPT_ARGV_LIMIT``), else None and the prompt stays in
+    argv (see ``prompt_on_stdin``)."""
     resolved = _authoring_profile(profile)
     on_stdin = prompt_on_stdin(prompt, resolved)
     argv, env = host_agent_argv(prompt, resolved, prompt_on_stdin=on_stdin)

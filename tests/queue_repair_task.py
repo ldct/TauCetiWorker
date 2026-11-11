@@ -3043,7 +3043,7 @@ class Providers(Fixture):
         calls = self.agent_calls()
         self.assertEqual([c["agent"] for c in calls], ["codex"])
         self.assertEqual(calls[0]["argv"][:4], ["exec", "--json", "--model", repair.codex_profile().model])
-        self.assertEqual(calls[0]["prompt_via"], "argv")
+        self.assertEqual(calls[0]["prompt_via"], "stdin", "Codex always reads its prompt from stdin")
         self.assertIn(repair.AGENT_INSTRUCTION, calls[0]["prompt"])
         env = calls[0]["env"]
         self.assertTrue(env["CODEX_HOME"].startswith(str(self.root / "state")), "an isolated CODEX_HOME")
@@ -3084,8 +3084,10 @@ class Providers(Fixture):
                 "--sandbox",
                 "danger-full-access",
                 "--skip-git-repo-check",
+                "-",
             ],
         )
+        self.assertEqual(call["prompt_via"], "stdin", "Codex always reads its prompt from stdin")
         for word in ("Bash tool", "Read tool", "Edit tool", "Claude", "claude"):
             self.assertNotIn(word, call["prompt"], f"the prompt is provider-neutral; found {word!r}")
         self.assertIn(".tauceti-repair/check", call["prompt"])
@@ -4735,7 +4737,7 @@ class ParallelRepair(Fixture):
         self.assert_two_groups_folded(outcome)
         calls = self.agent_calls()
         self.assertEqual([c["agent"] for c in calls], ["codex", "codex"])
-        self.assertEqual({c["prompt_via"] for c in calls}, {"argv"})
+        self.assertEqual({c["prompt_via"] for c in calls}, {"stdin"})
         self.assertEqual({a["provider"] for a in outcome["parallel"]["attempts"]}, {"codex"})
 
     def test_a_group_whose_agent_fails_falls_back_to_the_sequential_path(self):

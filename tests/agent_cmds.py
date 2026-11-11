@@ -31,7 +31,7 @@ def check(name, argv, expect):
         fails += 1
 
 
-a, env = tc.host_agent_argv(P, "codex")
+a, env, stdin = tc.host_agent_launch(P, "codex")
 check(
     "codex",
     a,
@@ -50,9 +50,12 @@ check(
         "--sandbox",
         "danger-full-access",
         "--skip-git-repo-check",
-        P,
+        "-",
     ],
 )
+# Codex always reads its prompt from stdin, however short: path-heavy prompts in argv are misread
+# as executable launches by endpoint-security products that inspect process command lines.
+check("codex short prompt is absent from argv and on stdin", (P in a, stdin), (False, P))
 assert "OPENAI_API_KEY" not in env, "codex env must drop OPENAI_API_KEY (bills the ChatGPT plan)"
 print("[OK ] codex env drops OPENAI_API_KEY")
 
