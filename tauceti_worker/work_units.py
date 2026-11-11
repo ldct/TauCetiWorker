@@ -1616,8 +1616,9 @@ def _still_actionable_direct(stage: str, w: Worker, sv: Survey, c: Candidate, *,
     Declining returns None from dispatch, which is the cascade's existing "offered but not taken, try
     the next candidate" path — the same one a peer's branch claim and progress's fresh re-check use.
 
-    Only the stages whose actionability comes from REVIEW state need this: rebase reads `mergeable`,
-    fix-ci and bump read the build, and roadmap/progress have no PR to re-read.
+    Only the stages whose actionability comes from REVIEW state need this, plus rebase, whose live
+    `mergeable` can lag a peer's push: fix-ci and bump read the build, and roadmap/progress have no PR
+    to re-read.
 
     Every read here is FORCED past the cache rather than arranged by busting it first. Busting and then
     reading normally looks equivalent and is not: the cache directory is shared with `status` and the
@@ -1636,7 +1637,19 @@ def _still_actionable_direct(stage: str, w: Worker, sv: Survey, c: Candidate, *,
         from .github_transport import read_context
 
         with read_context(fresh=True, direct=True):
-            live = w.gh.pr_view(c.pr, ["headRefOid", "isDraft", "state", "labels", "mergeable", "baseRefName"])
+            live = w.gh.pr_view(
+                c.pr,
+                [
+                    "headRefOid",
+                    "isDraft",
+                    "state",
+                    "labels",
+                    "mergeable",
+                    "baseRefName",
+                    "headRepositoryOwner",
+                    "headRepository",
+                ],
+            )
             if live and (live.get("headRefOid") != c.head or live.get("state") != "OPEN" or live.get("isDraft")):
                 from .state_repair import repair_selected
 
@@ -1661,9 +1674,20 @@ def _still_actionable_direct(stage: str, w: Worker, sv: Survey, c: Candidate, *,
             if live.get("mergeable") == "UNKNOWN" and resolver is not None:
                 # Never `shared=True`: a survey's shared answer only selects; this decides.
                 live["mergeable"] = resolver(w.gh, w.cfg.state, c.pr, c.head)
-            return live.get("mergeable") == "CONFLICTING" or (
-                "needs-rebase" in labels and w.gh.rebase_requested(c.pr, c.head)
-            )
+            conflicting = live.get("mergeable") == "CONFLICTING"
+            # GitHub recomputes `mergeable` asynchronously after a push, so for a minute or two after a
+            # peer merges main into a branch and releases its claim, the PR can still read CONFLICTING
+            # here; the next worker would check it out, warm caches and launch an agent only to find
+            # nothing to do. Ask directly whether the head is missing any base commits. A failed
+            # compare is not evidence either way and leaves `mergeable` in charge. An authenticated
+            # integration-repair handoff below still stands: it targets heads that already merge.
+            if conflicting and (behind := getattr(w.gh, "behind_main", None)):
+                owner = (live.get("headRepositoryOwner") or {}).get("login") or ""
+                repo = (live.get("headRepository") or {}).get("name") or ""
+                if owner and repo and behind(owner, repo, c.head, live["baseRefName"]) == 0:
+                    log(f"  rebase #{c.pr}: head {c.head[:12]} already contains {live['baseRefName']} — skipping")
+                    conflicting = False
+            return conflicting or ("needs-rebase" in labels and w.gh.rebase_requested(c.pr, c.head))
     if stage == "bump" and getattr(c, "bump_integration_failure", False):
         return bool(w.gh.bump_repair_requested(c.pr, c.head))
     if stage == "bump" and getattr(c, "bump_pending", False):
