@@ -40,10 +40,11 @@ from .constants import (
     MAX_REVIEW_CONTESTS,
     MAX_REVIEW_CONTESTS_PER_RUBRIC,
     MAX_REVIEW_ERRORS,
-    PROGRESS,
     PROGRESS_ATTEMPT_GAP,
     PROGRESS_ERROR_KEY,
-    PROGRESS_REF,
+    PROGRESS_SOURCE,
+    PROGRESS_SOURCE_OVERRIDDEN,
+    PROGRESS_TOOL_KEY,
     PROGRESS_TTL,
     REVIEW_AFFINITY_GRACE_S,
     REVIEW_AGE_CAP_S,
@@ -826,14 +827,20 @@ def progress_argv(state: Path, *args: str) -> list[str]:
     reliably by the Git revision passed through ``--from``. Reusing it after a pin bump can therefore
     execute an older checkout. A per-ref cache preserves normal reuse within a release while making
     the revision part of the cache identity.
+
+    TAUCETI_PROGRESS_SOURCE replaces the GitHub pin with an operator-chosen uv source (a local or
+    forked TauCetiProgress). Such a source may name a moving branch, which defeats the cache identity
+    above, so an override is also refreshed on every call: the tool is rebuilt from wherever the branch
+    now points rather than silently running whatever was cached when the branch was first used.
     """
-    cache = state / "cache" / "uvx" / "tauceti-progress" / PROGRESS_REF
+    cache = state / "cache" / "uvx" / "tauceti-progress" / PROGRESS_TOOL_KEY
     return [
         "uvx",
         "--cache-dir",
         str(cache),
+        *(["--refresh-package", "tauceti-progress"] if PROGRESS_SOURCE_OVERRIDDEN else []),
         "--from",
-        f"git+https://github.com/{PROGRESS}@{PROGRESS_REF}",
+        PROGRESS_SOURCE,
         "tauceti-progress",
         *args,
     ]

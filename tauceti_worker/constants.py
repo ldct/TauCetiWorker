@@ -70,6 +70,17 @@ PROGRESS_REF = os.environ.get("TAUCETI_PROGRESS_REF", "ca96df8f0651b9bfe96f88ce8
 _PROGRESS_ERROR_REF = (
     PROGRESS_REF if re.fullmatch(r"[0-9a-f]{40}", PROGRESS_REF) else hashlib.sha256(PROGRESS_REF.encode()).hexdigest()
 )
+# A full uv source URL (e.g. `git+file:///home/me/TauCetiProgress@<branch>` or a fork on GitHub) permits a
+# pinned, locally audited checkout during an emergency repair, or a fix that has not merged upstream yet,
+# without editing a disposable uvx environment. Production normally leaves this unset and runs the pinned
+# GitHub revision. An override is its own tool identity: it gets a separate uvx cache and a fresh error
+# budget (a broken pinned release must not latch the breaker on the repair, nor the other way round).
+# The published header version label stays PROGRESS_REF: the TauCetiRoadmap gate pins by that.
+PROGRESS_SOURCE = os.environ.get("TAUCETI_PROGRESS_SOURCE") or f"git+https://github.com/{PROGRESS}@{PROGRESS_REF}"
+PROGRESS_SOURCE_OVERRIDDEN = bool(os.environ.get("TAUCETI_PROGRESS_SOURCE"))
+if PROGRESS_SOURCE_OVERRIDDEN:
+    _PROGRESS_ERROR_REF = "source-" + hashlib.sha256(PROGRESS_SOURCE.encode()).hexdigest()
+PROGRESS_TOOL_KEY = _PROGRESS_ERROR_REF if PROGRESS_SOURCE_OVERRIDDEN else PROGRESS_REF
 PROGRESS_ERROR_KEY = f"progress-err-{_PROGRESS_ERROR_REF}"
 PROGRESS_TTL = int(os.environ.get("TAUCETI_PROGRESS_TTL", "600"))  # seconds a `due` verdict stays fresh
 MAX_PROGRESS_ERRORS = 3  # consecutive failed progress rounds before backing off

@@ -48,6 +48,51 @@ checks.append(
     )
 )
 checks.append(check("progress tool still receives its command", progress_cmd[-1], "due"))
+if not os.environ.get("TAUCETI_PROGRESS_SOURCE"):
+    checks.append(
+        check(
+            "progress tool defaults to the pinned GitHub source",
+            progress_cmd[3:6],
+            ["--from", f"git+https://github.com/{tc.PROGRESS}@{tc.PROGRESS_REF}", "tauceti-progress"],
+        )
+    )
+
+# TAUCETI_PROGRESS_SOURCE points the tool at a local or forked TauCetiProgress. A branch can move, so an
+# override is its own cache identity, refreshed every call, with an error budget separate from the pin's.
+local_source = "git+file:///srv/TauCetiProgress@local/fix"
+with patch.dict(os.environ, {"TAUCETI_PROGRESS_SOURCE": local_source}):
+    source_constants = runpy.run_path(str(REPO / "tauceti_worker" / "constants.py"))
+with patch.dict(
+    tc.progress_argv.__globals__,
+    {k: source_constants[k] for k in ("PROGRESS_SOURCE", "PROGRESS_SOURCE_OVERRIDDEN", "PROGRESS_TOOL_KEY")},
+):
+    local_progress_cmd = tc.progress_argv(Path("/worker-state"), "due")
+checks.append(
+    check(
+        "progress tool runs the configured source",
+        local_progress_cmd[local_progress_cmd.index("--from") + 1],
+        local_source,
+    )
+)
+checks.append(check("a configured source refreshes its moving ref", "--refresh-package" in local_progress_cmd, True))
+checks.append(
+    check(
+        "a configured source does not share the pinned release's tool cache",
+        local_progress_cmd[2] != progress_cmd[2] and "/" not in Path(local_progress_cmd[2]).name,
+        True,
+    )
+)
+checks.append(
+    check(
+        "a configured source gets its own progress error budget",
+        source_constants["PROGRESS_ERROR_KEY"] != tc.PROGRESS_ERROR_KEY
+        and "/" not in source_constants["PROGRESS_ERROR_KEY"],
+        True,
+    )
+)
+checks.append(
+    check("the published version label stays the pinned ref", source_constants["PROGRESS_REF"], tc.PROGRESS_REF)
+)
 
 # Drive the real cascade as well as its status predictor. A future edit must not let their shared
 # priority drift while leaving this display-only helper green.

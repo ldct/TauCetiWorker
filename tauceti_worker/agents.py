@@ -4081,7 +4081,8 @@ def _review_in_bubble_with(
     scoreboard/thread comment ids the next round edits in place — an ephemeral store would post a
     duplicate scoreboard. The engine mount keeps its `.git` so the engine never falls back to a
     cross-repo `gh api` for its own rev. TAUCETI_REVIEW_ENGINE_DIR pins a local engine checkout
-    (operator override / pre-merge testing); otherwise a shallow REVIEW clone is staged."""
+    and TAUCETI_REVIEW_SOURCE a snapshot of a local/forked engine branch (operator override /
+    pre-merge testing); otherwise a shallow REVIEW clone is staged (review_runtime.resolve)."""
     cfg = w.cfg
     from .review_runtime import resolve
 
