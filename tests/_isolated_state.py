@@ -38,6 +38,8 @@ def settings(root):
         "TAUCETI_REVIEW_MATHLIB_CACHE": str(activity / "review-sources"),
         "TAUCETI_VERIFY_STORAGE_DIR": str(activity / "verification-storage"),
         "TAUCETI_BUDGET_DIR": str(activity / "budget"),
+        # The host-wide reviewer-provider rate-limit back-off: never the operator's live record.
+        "TAUCETI_PROVIDER_BACKOFF_DIR": str(activity / "provider-backoff"),
         # Unit fixtures use their mocked transport, never the public production mirror. Service
         # tests explicitly override this; default-resolution tests remove it.
         "TAUCETI_GITHUB_STATE_URL": "",
