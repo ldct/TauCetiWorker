@@ -760,11 +760,12 @@ current usage and why a provider is waiting.
 | `--pace 0:10,50:70,90:90` | Use a different piecewise-linear `time%:budget%` curve: 10% allowed immediately, ramping to 70% by halfway and 90% at 90% of the window, interpolated between points. Usage must remain strictly below the current budget. Budgets ≥ 100 mean no soft cap; a window at 100% used still backs off |
 | `--pace 0:0,100:100` | Spend at clock rate: the plain `used% < elapsed%` rule, which was the default before |
 | `--pace-codex 0:0,100:100` | Give one provider's windows a curve of their own (`--pace-claude`, `--pace-agy` likewise); the others keep `--pace`. For an `auto` or explicit worker whose subscriptions should be spent at different rates |
-| `--ignore-quota` | Ignore pacing and transient usage-telemetry outages for an explicit `--agent codex`, `claude`, or `agy`; known hard limits still apply |
+| `--quota-reserve 10` | Keep at least 10% of every subscription quota window unused. This hard launch guard defaults to 10%; `0` disables it. `--ignore-quota` does not bypass it |
+| `--ignore-quota` | Ignore pacing and transient usage-telemetry outages for an explicit `--agent codex`, `claude`, or `agy`; the quota reserve and known hard limits still apply |
 | `--quota-cmd CMD` | Your own pacer, run as `<cmd> <agent>`: the first stdout token is the model to run; empty output means wait |
 
 `TAUCETI_PACE`, `TAUCETI_PACE_CLAUDE`, `TAUCETI_PACE_CODEX`,
-`TAUCETI_PACE_AGY` and `TAUCETI_QUOTA_CMD` set the corresponding controls by
+`TAUCETI_PACE_AGY`, `TAUCETI_QUOTA_RESERVE` and `TAUCETI_QUOTA_CMD` set the corresponding controls by
 default. Each pacing flag overrides only its matching variable: an inherited
 provider curve still beats `--pace`. Use `--pace-claude=`, `--pace-codex=`, or
 `--pace-agy=` to return that provider to the global curve. Status displays the effective curves. After a Claude

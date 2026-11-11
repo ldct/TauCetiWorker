@@ -235,7 +235,9 @@ def test_same_account_and_same_timestamp():
 
 
 def test_ignore_quota_and_cache_only():
-    with fixture(agent="claude") as f:
+    # 99% used is over pace and also below the default hard quota reserve; this test is about the soft
+    # pacing verdict, so disable the reserve (quota_reserve.py covers it).
+    with patch.dict(os.environ, TAUCETI_QUOTA_RESERVE="0"), fixture(agent="claude") as f:
         select(f, "claude")
         f.clock.events.append((100, lambda: publish(f, used=99)))
         f.wait.wait()
