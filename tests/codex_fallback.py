@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Default Codex authoring probes Sol safely, caches access, and runs no authoring prompt itself."""
+"""Default Codex authoring verifies Sol and its Luna fallback before running any authoring prompt."""
 
 import _isolated_state  # noqa: F401  (first: see tests/_isolated_state.py)
 
@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -28,8 +29,8 @@ def check(name, got, want):
     fails += not ok
 
 
-def unavailable(status=400, message=None):
-    message = message or f"The '{SOL}' model is not supported when using Codex with a ChatGPT account."
+def unavailable(status=400, message=None, model=SOL):
+    message = message or f"The '{model}' model is not supported when using Codex with a ChatGPT account."
     payload = {"status": status, "error": {"type": "invalid_request_error", "message": message}}
     return json.dumps({"type": "turn.failed", "error": {"message": json.dumps(payload)}})
 
@@ -108,11 +109,24 @@ def make_profile(explicit=False):
     )
 
 
-def run(sequence, *, repeat=False, explicit=False, user_config=None, project_config=None):
+def run(sequence, *, repeat=False, explicit=False, user_config=None, project_config=None, legacy_primary_miss=False):
     with tempfile.TemporaryDirectory() as td:
         cfg = make_cfg(Path(td), user_config=user_config, project_config=project_config)
         saved_codex_home = os.environ.pop("CODEX_HOME", None)
         profile = make_profile(explicit)
+        if legacy_primary_miss:
+            cfg.quota_cache.mkdir(parents=True)
+            (cfg.quota_cache / "codex-model-access.json").write_text(
+                json.dumps(
+                    {
+                        "fetched_at": int(time.time()),
+                        "fp": tc.Quota(cfg).codex_account_fingerprint(),
+                        "primary_model": SOL,
+                        "fallback_model": LUNA,
+                        "available": False,
+                    }
+                )
+            )
         calls = []
         outcomes = list(sequence)
         saved_run = tc.agents.run_process
@@ -198,13 +212,44 @@ check("a user file setting under a project file store keeps the override", STORE
 _, _, _, calls, _ = run([OK], user_config='cli_auth_credentials_store = "file; x"\n')
 check("an unknown value adds no override", any("cli_auth_credentials_store" in a for a in calls[0][0]), False)
 
-selected, again, error, calls, remaining = run([UNAVAILABLE, UNAVAILABLE], repeat=True)
-check("two confirmed entitlement misses select Luna", (selected.model, error), (LUNA, None))
-check("Luna decision is cached without a third request", (again.model, len(calls), len(remaining)), (LUNA, 2, 0))
-check("both confirmations probe Sol only", [c[0][c[0].index("--model") + 1] for c in calls], [SOL, SOL])
+selected, again, error, calls, remaining = run([UNAVAILABLE, UNAVAILABLE, OK], repeat=True)
+check("two confirmed Sol misses select verified Luna", (selected.model, error), (LUNA, None))
+check(
+    "verified Luna decision is cached without another request", (again.model, len(calls), len(remaining)), (LUNA, 3, 0)
+)
+check(
+    "Sol is confirmed before probing Luna",
+    [c[0][c[0].index("--model") + 1] for c in calls],
+    [SOL, SOL, LUNA],
+)
 
 selected, _, error, calls, _ = run([UNAVAILABLE, OK])
-check("a successful confirmation keeps Sol", (selected.model, len(calls), error), (SOL, 2, None))
+check("a successful Sol confirmation keeps Sol", (selected.model, len(calls), error), (SOL, 2, None))
+
+selected, _, error, calls, remaining = run(
+    [
+        UNAVAILABLE,
+        UNAVAILABLE,
+        SimpleNamespace(returncode=1, stdout=unavailable(model=LUNA) + "\n", stderr=""),
+        SimpleNamespace(returncode=1, stdout=unavailable(model=LUNA) + "\n", stderr=""),
+    ]
+)
+check("two unavailable defaults stop rather than launch an unverified fallback", selected, None)
+check("two unavailable defaults report both model ids", (SOL in error, LUNA in error), (True, True))
+check("both models receive two entitlement confirmations", (len(calls), len(remaining)), (4, 0))
+
+selected, _, error, calls, remaining = run([OK], legacy_primary_miss=True)
+check(
+    "a cached primary miss without a fallback result verifies Luna, and only Luna, before launch",
+    (selected.model, [c[0][c[0].index("--model") + 1] for c in calls], error),
+    (LUNA, [LUNA], None),
+)
+selected, _, error, calls, remaining = run([UNAVAILABLE, UNAVAILABLE], legacy_primary_miss=True)
+check(
+    "a cached primary miss with an unavailable Luna launches nothing",
+    (selected, len(calls), "neither" in (error or "")),
+    (None, 2, True),
+)
 
 for name, outcome in (
     ("ordinary failure", ORDINARY),
@@ -256,7 +301,11 @@ def round_outcome(transcript, *, rc=1, account=True, selected_model=SOL):
 
 
 following, probes, warned, record = round_outcome(METADATA_MISS)
-check("a round's model rejection makes the next round take Luna", (following, probes, warned), (LUNA, 0, True))
+check(
+    "a round's model rejection makes the next round take Luna once Luna is verified",
+    (following, probes, warned),
+    (LUNA, 1, True),
+)
 check("the round record is consumed", record, None)
 
 worked = METADATA_MISS.replace(
