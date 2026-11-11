@@ -491,6 +491,7 @@ Most variables are tuning knobs with sane defaults.
 | `TAUCETI_CLAIM_UNREACHABLE_WAIT_S` | `600` | Seconds a worker defers claimed work while its claim namespace is unreachable before running it unclaimed; `0` never waits. |
 | `TAUCETI_PR` | _(unset)_ | Comma-separated pull request numbers for `--pr`. |
 | `TAUCETI_QUOTA_CMD` | — | Default for `--quota-cmd`. |
+| `TAUCETI_SKIP_PACING` | _(unset)_ | `1` launches an explicit `--agent claude`/`codex` round without reading usage at all (unlike `--ignore-quota`, which still waits out hard blocks); the provider's own limits are the only stop. A `--loop` parent still paces before each round. |
 | `TAUCETI_QUOTA_RESERVE` | `10` | Minimum percentage to keep unused in every Codex and Claude quota window. Launches stop below it; `0` disables the reserve. |
 | `TAUCETI_AUTO_REFRESH` | _(unset)_ | `1` is the same as `--auto-refresh`. |
 | `TAUCETI_CODEX_AUTO_REFRESH` | _(unset)_ | `1` lets the worker renew the operator's Codex access token when it expires. It asserts the worker is the only process that renews that `auth.json`: an interactive `codex` sharing the file spends the same single-use refresh token without TauCeti's lock. `--auto-refresh` does not turn it on; set it in a worker's `env` table. Any value but `1`, `0` or empty stops the worker at startup. See [quota and pacing](quota.md). |

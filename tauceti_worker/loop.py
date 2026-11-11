@@ -606,6 +606,14 @@ def _retry_hint(prov: Provider | None) -> str:
     return f"; retry in ~{round(after / 60)}m" if after < 90 * 60 else f"; retry in ~{_hours(after)}"
 
 
+def skip_pacing() -> bool:
+    """$TAUCETI_SKIP_PACING=1: skip the local usage read entirely for an explicit claude/codex agent.
+
+    Stronger than --ignore-quota, which still reads usage and waits out a known hard block (exhaustion,
+    an expired credential, the reserve). This reads nothing: the provider's own limits are the only stop."""
+    return os.environ.get("TAUCETI_SKIP_PACING", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def resolve_work_model(
     cfg: Config,
     agent: str,
@@ -637,6 +645,13 @@ def resolve_work_model(
         held = provider_backoff.remaining(agent)
         if held:
             raise NoProgress(f"{provider_backoff.describe(agent, *held)}; not launching this round")
+    if skip_pacing() and agent in ("claude", "codex"):
+        # Operator opt-out: launch the pinned agent without reading usage at all — no pacing, no hard-block
+        # check, no token renewal (the agent CLI is left to renew or fail on its own). Nothing local paces
+        # or guards the spend; the provider's own limits are the only stop. `auto` still needs the pacer
+        # to choose, so it is deliberately not covered.
+        log(f"quota: pacing skipped ($TAUCETI_SKIP_PACING) — launching {agent} without a usage read")
+        return agent
     if ignore_quota and not quota_cmd and agent == "auto":
         raise SystemExit(
             "--ignore-quota needs an explicit paced --agent (codex/claude/agy); 'auto' can't choose without the pacer"
