@@ -127,6 +127,14 @@ class GlobalMaintenance(unittest.TestCase):
             patch.object(work, "dispatch", side_effect=perform),
             patch.object(work, "roadmap_areas", return_value=["NewArea"]) as areas,
             patch.object(work, "roadmap_core_areas", return_value=frozenset()),
+            # The service counted only a total; an automatic round at that limit re-checks it per area
+            # from the mirror's open-PR list (work_units.auto_roadmap_capacity), here all in NewArea.
+            patch.object(
+                self.w.gh,
+                "open_prs",
+                Mock(return_value=[row(900 + i, "NewArea")["pr"] for i in range(author_count)]),
+                create=True,
+            ),
         ):
             result = run_round(self.w, self.opts)
         return result, query, areas
@@ -521,6 +529,68 @@ class GlobalMaintenance(unittest.TestCase):
             self.assertFalse(peer_claims.hinted("github:one/project", "rebase", 7, HEAD, now=1001))
             self.assertFalse(peer_claims.hinted("forgejo:one/project", "rebase", 7, HEAD, now=1000 + 601))
             self.assertFalse(peer_claims.hinted("forgejo:one/project", "rebase", 7, HEAD, now=0))
+
+    def test_automatic_authoring_applies_backpressure_per_area(self):
+        # Two of ours in Full; the aggregate limit of 2 is reached but Free has capacity.
+        mine = [row(900, "Full")["pr"], row(901, "Full")["pr"], row(902, "Free", author="peer")["pr"]]
+        cases = (
+            (["Full", "Free"], "", "Free"),
+            (["Full"], "", "all 1 eligible areas"),
+            (["Full", "Free"], "Free", "all 1 eligible areas"),
+            ([], "", "2 open PRs in selected scope"),  # no area list: keep the aggregate
+        )
+        for areas, skip, expected in cases:
+            with self.subTest(areas=areas, skip=skip):
+                self.calls = []
+
+                def perform(stage, _w, sv, candidate, _opts):
+                    self.calls.append((stage, sv.roadmap_only))
+                    return 0
+
+                with (
+                    patch.dict(os.environ, TAUCETI_MAX_OPEN_PRS="2", TAUCETI_ROADMAP_SKIP=skip),
+                    patch(
+                        "tauceti_worker.github_state.read_survey",
+                        return_value=(True, SurveyRows([], {"science": 2})),
+                    ),
+                    patch.object(work, "dispatch", side_effect=perform),
+                    patch.object(work, "roadmap_areas", return_value=areas),
+                    patch.object(work, "roadmap_core_areas", return_value=frozenset()),
+                    patch.object(self.w.gh, "open_prs", Mock(return_value=mine)),
+                ):
+                    if expected in areas:
+                        run_round(self.w, self.opts)
+                        self.assertEqual(self.calls, [("roadmap", expected)])
+                    else:
+                        with self.assertRaisesRegex(NoProgress, expected):
+                            run_round(self.w, self.opts)
+                        self.assertEqual(self.calls, [])
+        # An unknown-area PR of ours counts against every area, as in the aggregate: with one each in
+        # Full and Free, neither area has room left under a limit of 2.
+        mine = [row(900, "Unknown")["pr"], row(901, "Full")["pr"], row(902, "Free")["pr"]]
+        with (
+            patch.dict(os.environ, TAUCETI_MAX_OPEN_PRS="2"),
+            patch("tauceti_worker.github_state.read_survey", return_value=(True, SurveyRows([], {"science": 3}))),
+            patch.object(work, "dispatch", side_effect=lambda *a: self.fail("authored past the limit")),
+            patch.object(work, "roadmap_areas", return_value=["Full", "Free"]),
+            patch.object(work, "roadmap_core_areas", return_value=frozenset()),
+            patch.object(self.w.gh, "open_prs", Mock(return_value=mine)),
+        ):
+            with self.assertRaisesRegex(NoProgress, "all 2 eligible areas"):
+                run_round(self.w, self.opts)
+
+    def test_automatic_authoring_below_aggregate_reads_no_open_prs(self):
+        inventory = Mock(side_effect=AssertionError("per-area read below the aggregate limit"))
+        with (
+            patch.dict(os.environ, TAUCETI_MAX_OPEN_PRS="2"),
+            patch("tauceti_worker.github_state.read_survey", return_value=(True, SurveyRows([], {"science": 1}))),
+            patch.object(work, "dispatch", return_value=0),
+            patch.object(work, "roadmap_areas", return_value=["NewArea"]),
+            patch.object(work, "roadmap_core_areas", return_value=frozenset()),
+            patch.object(self.w.gh, "open_prs", inventory),
+        ):
+            run_round(self.w, self.opts)
+        inventory.assert_not_called()
 
     def test_prepared_source_survey_keeps_global_peer_claim_checks(self):
         from tauceti_worker.survey import Candidate, Survey
