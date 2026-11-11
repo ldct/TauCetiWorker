@@ -1028,21 +1028,30 @@ def discard_checkout(path: Path, why: str, *, walkers: bool = True) -> bool:
 
 
 def prepare_checkout(
-    cfg: Config, *, work: str | None = None, pr: int | None = None, roadmap: str | None = None
+    cfg: Config,
+    *,
+    work: str | None = None,
+    pr: int | None = None,
+    roadmap: str | None = None,
+    source_only: bool = False,
 ) -> bool:
     """Clean checkout of TauCeti main; keep .lake for fast rebuilds, drop every other leftover.
 
     Rounds are all-or-nothing: whatever an earlier round pushed is on the remote, and anything it
     left unpushed in the checkout is discarded here. A checkout that cannot be reset in place (no
     git metadata, a failed forced checkout) is deleted and cloned afresh.
-    `work`/`pr`/`roadmap` name the round that takes the checkout (unused; kept for callers)."""
+    `work`/`pr`/`roadmap` name the round that takes the checkout (unused; kept for callers).
+    `source_only` refreshes git history without hydrating Mathlib or touching Lake artifact caches:
+    a round that only reads history (progress) must work on a host with no Lean toolchain, and must
+    not spend disk/network on build caches it never uses."""
     from . import background_relink
 
     # From here until this round exits, no between-rounds relink may walk this worker's trees.
     if not background_relink.stop(cfg.state):
         log("checkout preparation refused: this worker's between-rounds relink would not stop")
         return False
-    sync_mathlib_pool(cfg)
+    if not source_only:
+        sync_mathlib_pool(cfg)
     co = cfg.checkout
     from . import round_worktrees
     from .live_use import checkout_kind
@@ -1050,7 +1059,7 @@ def prepare_checkout(
     if round_worktrees.enabled():
         if not round_worktrees.prepare(cfg, checkout_url()):
             return False
-        return _finish_checkout(cfg, co)
+        return _finish_checkout(cfg, co, source_only=source_only)
     if not round_worktrees.retire(cfg):
         return False
 
@@ -1086,10 +1095,10 @@ def prepare_checkout(
         if not clone("forced checkout failed") or g("checkout", "-q", "-f", "-B", base, "origin/" + base):
             return False
     g("clean", "-fdxq", "-e", ".lake")
-    return _finish_checkout(cfg, co)
+    return _finish_checkout(cfg, co, source_only=source_only)
 
 
-def _finish_checkout(cfg: Config, co: Path) -> bool:
+def _finish_checkout(cfg: Config, co: Path, *, source_only: bool = False) -> bool:
     """Shared tail of checkout preparation, once HEAD is canonical main."""
     # Origin was validated and fetched above, and HEAD is now its main commit.
     # Carry that exact base into verification rather than asking the standalone
@@ -1103,7 +1112,8 @@ def _finish_checkout(cfg: Config, co: Path) -> bool:
     # The checkout is quiescent here: the previous agent has exited and the next one has not started.
     # Compare canonical main, rather than an arbitrary PR branch, and retire old-toolchain artifacts
     # before anything can begin writing this worker's private Lake store again.
-    clean_lake_cache_after_toolchain_bump(cfg)
+    if not source_only:
+        clean_lake_cache_after_toolchain_bump(cfg)
     return True
 
 

@@ -90,6 +90,8 @@ tauceti usage --json               # prompt-free Kiro/OpenRouter credit telemetr
 tauceti cost-model                 # agent, CI, cache, and marginal/cumulative LOC-cost estimates
 tauceti work --only roadmap        # one round of a specific kind of work, then exit
 tauceti work --loop --only fix     # a focused worker: keep fixing (or fix-ci / roadmap / ...)
+tauceti work --loop --only review,progress # no Lean toolchain; reviews and report PRs
+tauceti work --loop --skip review,progress # complementary build/authoring fleet
 tauceti work --loop                # fully automatic: keep picking the most useful job
 ```
 
@@ -949,3 +951,13 @@ Use `tauceti work --self-tested` (or `self_tested = true` in a worker definition
 An agent whose workspace `gh` refuses `gh pr edit --body` but allows comments (some contributor sandboxes do) is told not to ask a maintainer to edit the description. For a `quality-pass` finding it posts the whole `Quality pass:` block in its reply on the finding's thread, which the rubric accepts as the author's report (TauCetiReview `runner/quality_pass_comments.py`). Forgejo rounds get no such instruction, since Forgejo lets a PR's poster edit its body.
 
 Agents run three of the PR template's quality-pass checks by default, Q1, Q2 and Q5, and begin each other line `declined — not run`. Use `tauceti work --full-quality` (or `full_quality = true` in a worker definition) to have them run all five.
+
+### Fleets without a Lean toolchain
+
+`--only review,progress` needs Git, GitHub credentials, uvx and the agent CLI, but
+not Lake/Lean/Mathlib. Review uses the review engine; progress generates reports
+from git history and can push/open PRs in TauCetiRoadmap. Progress refreshes source
+without hydrating Mathlib or touching Lake artifact caches. It still needs disk
+for source history and its report workspace. `--skip review,progress` selects the
+complementary build/authoring tasks and retains the normal toolchain preflight.
+Task order and global progress cadence/claim coordination are unchanged.

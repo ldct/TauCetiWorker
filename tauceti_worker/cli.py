@@ -2136,10 +2136,13 @@ def preflight(cfg: Config, opts: RoundOpts) -> None:
         if not _have(t):
             raise Die(f"preflight: missing '{t}' on PATH")
     # Only authoring/fixing stages build with lake on the host; review runs the fetched-on-demand review
-    # engine and never compiles (same reason it's excluded from the fork preflight below). Excluding it
-    # keeps a host-default `--only review` worker from being falsely blocked on a machine with no toolchain.
+    # engine and progress writes reports from git history; neither compiles (review is likewise excluded
+    # from the fork preflight below). Excluding them keeps a host-default `--only review,progress` worker
+    # from being falsely blocked on a machine with no toolchain.
     needs_host_build = any(
-        (not _bubble(s, opts)) for s in WORK_TASKS if s not in ("review", "overlap-scan") and want(opts.only, s)
+        (not _bubble(s, opts))
+        for s in WORK_TASKS
+        if want(opts.only, s) and s not in ("review", "overlap-scan", "progress")
     )
     if needs_host_build:
         from .agents import lake_cache_max_revs

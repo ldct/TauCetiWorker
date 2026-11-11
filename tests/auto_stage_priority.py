@@ -160,7 +160,8 @@ with tempfile.TemporaryDirectory() as tmp:
         cfg=SimpleNamespace(state=Path(tmp), checkout=Path(tmp) / "code", logdir=Path(tmp) / "logs"),
         counters=SimpleNamespace(write=lambda name, value: writes.append((name, value))),
     )
-    tc.work_units.prepare_checkout = lambda _cfg, **_: True
+    # Progress reads git history only: a checkout that hydrated build caches would fail here.
+    tc.work_units.prepare_checkout = lambda _cfg, **kwargs: kwargs.get("source_only") is True
     tc.work_units.subprocess.run = fake_run
     try:
         progress_result = tc.work_units._do_progress_inner(progress_worker, None)
