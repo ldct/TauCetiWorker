@@ -159,12 +159,13 @@ already started keeps the list it began with.
 
 The committed Codex authoring profile defaults to `gpt-6.1-sol`. Before the real
 authoring task, the worker makes a tiny read-only Sol access probe and caches the
-result for one hour for that worker and ChatGPT account. It selects
-`gpt-6-luna` only after two consecutive structured 400, 403, or 404 rejections
-that identify a model-access problem. Rate limits, server errors, context errors,
-malformed output, and ordinary failures pause the round without downgrading. Both
-probes are read-only, and the real authoring prompt is always executed exactly
-once.
+result for one hour for that worker and ChatGPT account. It selects `gpt-6-luna`
+only after two consecutive structured 400, 403, or 404 rejections identify a Sol
+model-access problem, and verifies Luna the same way before it launches the real
+task. If both exact models are unavailable, the round pauses rather than launching
+an unverified fallback. Rate limits, server errors, context errors, malformed
+output, and ordinary failures pause the round without downgrading. All probes are
+read-only, and the real authoring prompt is always executed exactly once.
 
 An explicit `--author-model`, `TAUCETI_AUTHORING_CODEX_MODEL`, or legacy
 `TAUCETI_CODEX_MODEL` is a pin: it bypasses both the probe and the fallback.
