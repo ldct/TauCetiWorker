@@ -157,6 +157,7 @@ RUN_STDLIB=(
   github_state_reconciliation.py
   github_outbox.py
   github_forks.py
+  github_notifications.py
   global_maintenance.py
   shared_state_outage.py
   github_pause.py
@@ -288,6 +289,7 @@ RUN_STDLIB=(
   review_provider_down.py
   review_credit_pause.py
   forge_lease_backoff.py
+  review_notification_unsubscribe.py
   review_outcomes.py
   review_runtime.py
   review_app.py
