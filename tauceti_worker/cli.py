@@ -213,6 +213,7 @@ environment (each flag overrides its matching variable; full reference linked be
   TAUCETI_ROADMAP_LISTS_REF      roadmap branch to read instead of the default branch (fresher generated lists)
   TAUCETI_PR             comma-separated PR numbers; default for --pr
   TAUCETI_QUOTA_CMD      default for --quota-cmd
+  TAUCETI_SKIP_PACING    1 = skip the usage read entirely for an explicit claude/codex agent
   TAUCETI_PACE           pacing curve "t:b,..." (default = 60:40); see --pace
   TAUCETI_PACE_CLAUDE / _CODEX   pacing curve for one provider's windows (default = TAUCETI_PACE)
   TAUCETI_AUTHORING_CODEX_MODEL / _EFFORT   exact Codex authoring profile
