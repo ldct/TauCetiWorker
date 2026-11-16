@@ -1,0 +1,9 @@
+[Unit]
+Description=Shelley 30-minute TauCeti worker health check
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/exedev/TauCetiWorker
+Environment=HOME=/home/exedev
+ExecStart=/usr/local/bin/shelley client chat -cwd /home/exedev/TauCetiWorker -p 'Scheduled worker check-in. User requested checks every 30 minutes; originating conversation c4IBUFC. Read services/worker-checkin/README.md and follow its check-in instructions. Check live worker health, quota/authentication and useful completions; append a concise UTC-dated entry to /home/exedev/worker-checkins/LOG.md. Report actionable problems to the user. Do not change fleet targets, pause admissions, drain, bypass quota safeguards, rotate credentials, deploy code or interrupt work as part of a routine check.'
+TimeoutStartSec=25min

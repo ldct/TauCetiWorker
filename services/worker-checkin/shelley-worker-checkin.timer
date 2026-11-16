@@ -1,0 +1,10 @@
+[Unit]
+Description=Check TauCeti workers every 30 minutes
+
+[Timer]
+OnCalendar=*:00,30
+AccuracySec=1min
+Persistent=false
+
+[Install]
+WantedBy=timers.target
