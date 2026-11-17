@@ -4,6 +4,7 @@ behind a short-TTL cache, with the predicates the cascade gates on."""
 from __future__ import annotations
 
 import contextlib
+import copy
 import fcntl
 import hashlib
 import json
@@ -15,12 +16,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .github_state import _configured_url as github_state_url
 from .github_state import enabled as github_state_enabled
 
 if TYPE_CHECKING:  # annotation only; survey is a higher layer
     from .survey import Counters
 
-from .config import Config
+from .config import Config, log
 from .constants import (
     COMMENTS_MEMO_S,
     SBCACHE_BACKSTOP_S,
@@ -236,7 +238,59 @@ class ReviewState:
             # source/credential provenance. They cannot entitle this reader.
             self._survey_facts = {}
             return
-        self._survey_facts = {row["pr"]["number"]: row["review"] for row in rows}
+        self._survey_facts = {}
+        inconsistent = []
+        for row in rows:
+            pr, facts = row["pr"]["number"], row["review"]
+            if self._survey_mismatch(pr, facts):
+                # This is a read-routing hint, not a cached verdict. Re-read BOTH
+                # histories normally, including contests, on every affected pass.
+                self._comments.pop(pr, None)
+                inconsistent.append(pr)
+            else:
+                self._survey_facts[pr] = copy.deepcopy(facts)
+        if inconsistent:
+            log(
+                f"Shared survey: re-reading mirrored histories for {len(inconsistent)} inconsistent projection(s): "
+                + ", ".join(f"#{pr}" for pr in inconsistent[:20])
+            )
+
+    def _survey_mismatch_path(self, pr: int) -> Path:
+        return self.sbcache / f"{pr}.survey-mismatch.json"
+
+    def _survey_fingerprint(self, pr: int, facts: dict) -> str:
+        # No credentials or review bodies are retained. This hint cannot entitle
+        # evidence: even a foreign/malformed hint can only cause extra reads.
+        binding = ["survey-read-routing-v1", github_state_url(), getattr(self.gh, "repo", ""), pr, facts]
+        return hashlib.sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest()
+
+    def _survey_mismatch(self, pr: int, facts: dict) -> bool:
+        if not self._uses_state_service():
+            return False
+        hint = self._load(self._survey_mismatch_path(pr))
+        if not hint or hint.get("version") != 1:
+            return False
+        fetched = hint.get("fetched_at")
+        return (
+            isinstance(fetched, (int, float))
+            and 0 <= time.time() - fetched < SBCACHE_BACKSTOP_S
+            and hint.get("fingerprint") == self._survey_fingerprint(pr, facts)
+        )
+
+    def _note_survey_mismatch(self, pr: int, facts: dict | None, data: dict | None) -> None:
+        if (
+            not self._uses_state_service()
+            or not facts
+            or not facts.get("issue_complete")
+            or facts.get("meta") == compact_meta(data)
+        ):
+            return
+        # Never replace survey evidence with a disk-cached negative. Remember
+        # only which exact projection was disproved, so later processes ask the
+        # mirror again instead of re-offering the same already-reviewed head.
+        self._write_sidecar(
+            self._survey_mismatch_path(pr), pr, {"version": 1, "fingerprint": self._survey_fingerprint(pr, facts)}
+        )
 
     def observe(self, prs) -> None:
         """Record each PR's `updatedAt` from the survey's own list query, as the freshness key for the
@@ -508,8 +562,7 @@ class ReviewState:
         started = time.time()
         if self._direct_source and not self.gh.binding_current():
             return self._meta({}, "fetch_failed")
-        if force:
-            self._survey_facts.pop(pr, None)
+        previous_facts = self._survey_facts.pop(pr, None) if force else None
         signers = self._signers()
         facts = self._survey_facts.get(pr)
         if facts and facts.get("issue_complete"):
@@ -558,6 +611,8 @@ class ReviewState:
         if self._direct_source and comments is not None:
             comments = sorted(comments, key=lambda comment: comment["id"], reverse=True)
         data = scoreboard(comments)
+        if force and not fetch_failed:
+            self._note_survey_mismatch(pr, previous_facts, data)
 
         if data is None:
             # Serve a prior value ONLY on a fetch failure (transient); a successful fetch that parsed no
@@ -631,6 +686,7 @@ class ReviewState:
         else:
             self._key_path(pr).unlink(missing_ok=True)
             self._contest_path(pr).unlink(missing_ok=True)
+        self._survey_mismatch_path(pr).unlink(missing_ok=True)
         self._comments.pop(pr, None)
         self._survey_facts.pop(pr, None)
         if self._budget is not None:

@@ -166,6 +166,7 @@ RUN_STDLIB=(
   ignore_quota_hardblock.py
   quota_outage_autonomy.py
   provider_backoff.py
+  review_survey_mismatch.py
   infra_failure_budget.py
   isolate_home_macos.py
   isolate_home_paths.py
