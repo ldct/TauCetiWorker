@@ -1,0 +1,109 @@
+# Repeated stale review selection — November 17, 2026
+
+Read-only investigation, 04:19–04:24 UTC. No production settings, credentials,
+admissions, caches, deployed code or running rounds were changed.
+
+## Confirmed cause of the repeated skips
+
+The shared GitHub state's compact **survey projection disagrees with its own
+issue-comment responses**. This is not an inference authentication or quota
+failure. The pre-launch check correctly prevents duplicate reviews.
+
+| PR | Current PR head / newest comment scoreboard | Survey scoreboard head |
+| --- | --- | --- |
+| #38767 | `301b8433eab7cd2255a4a6018c4e6905e2484694` | `44580ae948eb3b729661506706dadbac1c5d1739` |
+| #38720 | `3adb9d3daeb3e9f2f8e8d4cbf55cd1f21e563bca` | `ca81c3249db071abbdda3675413322ad58bbd007` |
+
+Evidence was read from existing local response files, without issuing service
+or provider requests:
+
+```text
+~/.local/state/tauceti/github-shared/gateway/*/responses/*.json
+```
+
+Match `query.operation == "survey"`, and `query.operation == "issue_comments"`
+with `query.args.number` equal to the PR number. The survey has both history
+completeness flags true for these rows.
+
+At 04:20 UTC the survey revision was 9863876; corresponding comment responses
+were revision 9863929. At 04:22 UTC another cached survey, revision 9863997,
+retained the same wrong heads. Global revision advancement does not establish
+that each derived PR projection has been repaired.
+
+The current-head scoreboard comments are #6849075207 for #38767 (updated
+November 14 at 20:25:52 UTC), and #6865175986 for #38720 (updated November 13
+at 21:19:26 UTC). These are not reviews that landed during this investigation.
+
+### Why the worker never learns
+
+1. `survey.py` seeds `ReviewState` from the compact service response.
+2. `review_state.py:gh_meta()` prefers complete seeded facts over local
+   scoreboard cache files. The wrong old head makes each PR actionable.
+3. `work_units.py:_still_actionable_direct()` forces a comment read and removes
+   the seed for this pass. The comment reduction finds a completed review at
+   the current head, so dispatch correctly declines before inference.
+4. The next round seeds the same incorrect compact facts again. The corrected
+   local cache cannot override them.
+
+Installed `survey.py` and `review_state.py` were byte-identical to this checkout.
+Deleting local caches or reauthenticating would not repair the authoritative
+survey projection.
+
+## Offline verification
+
+An offline reproduction used the cached rows/comments, actual `ReviewState`,
+`Candidate`, and `_still_actionable_direct`, plus temporary cache directories
+and a fake comment transport. For both PRs it asserted:
+
+```text
+seed survey -> old clean head, unlike candidate head
+dispatch fresh check -> current clean head, returns False before PR-header read
+seed same survey next round -> old clean head again
+```
+
+Full-snapshot classification with zeroed test counters offered #38720, #38767
+and #40543. Replacing only the two incorrect metadata payloads with the
+comment-derived reductions removed #38720 and #38767, retaining #40543.
+This was a diagnostic, not a production cache rewrite. Actual logs at 04:23
+showed a normal one-candidate previous-reviewer first-refusal delay of about
+one minute; repairing churn does not itself create more eligible work.
+
+`tests/compact_surveys.py` passed. `tests/review_state_freshness.py` passed
+with `TAUCETI_GITHUB_STATE_URL=''`, its legacy direct-cache mode. Running that
+legacy test with the default shared service enabled first produced eleven
+cache-expectation mismatches; those are not evidence of a new production
+authentication failure.
+
+## Suspected service-side mechanism — not production-verified
+
+Cached TauCetiTools service source contains a lost-invalidation race:
+
+- `repository.ts:surveyRows()` calculates a projection, then schedules an
+  optional/background `rebuildSurvey(number, capturedData)`.
+- A newer comment mutation can update fragments and mark the parent dirty
+  before that background write runs.
+- `rebuildSurvey()` stores the captured old payload and unconditionally deletes
+  `survey_dirty`, potentially erasing the newer invalidation.
+- Later surveys trust the hydrated old projection; the dirty-only alarm repair
+  no longer sees it. An unchanged-resource refresh can return without repairing
+  the projection.
+
+This exists in cached source revisions `fdacc19`, `7a565ff`, and `b223184`,
+under `services/github-state/src/repository.ts`. An offline simulation using
+the extracted rebuild method reproduced storing an old projection while
+clearing a newer dirty marker. The deployed service revision and database
+state were **not inspected**; this is a concrete candidate mechanism, not a
+claim that this exact interleaving was observed in production.
+
+## Recommended next step, requiring authorization
+
+Repair the service's materialization/invalidation path: recompute and clear
+dirty state atomically, or use a per-parent generation comparison so an old
+rebuild cannot clear newer invalidations. Then rebuild affected projections
+from already-stored comments, without deleting history or resetting coverage.
+Validate ordinary survey/comment consistency and useful completions afterward.
+
+If a worker-side mitigation is needed, retain qualified newer evidence or a
+bounded per-head stale-selection suppression without masking new heads or
+contests. Do not bypass the pre-launch duplicate-review check, first-refusal
+policy or quota guards. No fix or deployment was performed in this investigation.
