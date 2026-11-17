@@ -131,7 +131,57 @@ namespace boundaries, corruption/expiry/clock skew and direct-source isolation.
 Ten relevant worker suites pass with the installed production Python/dependency
 environment; lint/format checks pass for the changed Python files.
 
-The upstream service repair is being prepared separately in
-`/home/exedev/TauCetiTools`. Shared-service deployment/admin credentials are not
-available on this VM, so a local worker repair must not be reported as a
-production deployment or database repair of that service.
+### Deployment and service handoff
+
+Worker commit `25370b2` was applied at **04:32:03 UTC** by atomically replacing
+only the tested `review_state.py` module in the existing tool installation.
+The old module matched the committed baseline byte-for-byte. This avoids
+replacing state directories or dependencies while workers run. Existing
+processes keep their imported code; subsequent rounds import the repaired
+module. No service restart, drain or target/admission change was needed.
+
+Backup, SHA-256 provenance, pre-deployment state and the service patch are under:
+
+```text
+/home/exedev/worker-checkins/repairs/20261117T043203Z/
+```
+
+The service repair is committed separately in `/home/exedev/TauCetiTools` as
+`b7be2f1d67aa5eee93dfe63f325a48177e6ee24a`:
+
+- Recompute projections under writer ownership, with dirty acknowledgement in
+  the same transaction; never persist a payload captured by an older read.
+- Successful unchanged/full history verification marks its parent dirty,
+  healing existing poisoned materializations from already-stored data through
+  ordinary housekeeping, without additional provider requests.
+- Changed repaired summaries advance revision so public snapshots/ETags renew;
+  unchanged summaries do not manufacture semantic revisions.
+
+Service typecheck, dry-run build and all 49 scheduler tests pass. The seven
+new race/healing regressions fail against baseline source and pass with the
+fix. Full service suite: 749 passes, 93 PostgreSQL skips, one pre-existing
+Node SQLite NUL-compatibility failure reproduced against unmodified baseline.
+Real credential-backed PostgreSQL integration was not available.
+
+Shared-service deployment/admin credentials are not available on this VM.
+The service commit has **not** been pushed or deployed, and its production
+database has not been repaired. The live local worker workaround must not be
+reported as a shared-service deployment.
+
+At 04:34 UTC, slots 1, 2 and 4 logged explicit re-reading of the two
+inconsistent projections, classified them out, and no longer attempted either
+review. Slot 3 completed the pre-deployment review of #43401 successfully, then
+learned both mismatches on its first new round. The remaining offered review
+was legitimately deferred by previous-reviewer preference; progress remained
+below its eight-hour cadence. Admissions stayed enabled at four Claude review
+workers and zero build workers, with no manager fault or service restart.
+All 16 new regression tests also passed against the installed module itself.
+
+At **04:35:09 UTC**, all four slots had completed rounds explicitly re-reading
+both inconsistent histories without attempting either stale review. Services
+remained active with zero restarts, unchanged targets and no manager fault.
+The preserved #43401 review finished at 04:32:52 UTC: scoreboard plus two
+thread actions, zero publication failures. Its existing rubric-drift and
+notification-unsubscribe warnings remain separate carryovers, not part of
+this repair. Post-deployment state and per-slot verification are retained in
+the deployment receipt directory above.
