@@ -82,6 +82,28 @@ OWNER_INVARIANT = [
     [status("FAILURE")],
 ]
 
+# Scheduling may accept a persistent declaration, but must neither synthesize build
+# evidence nor bypass the dedicated full-lint/lint-repair routes or non-main bases.
+# A successful obsolete receipt deliberately accompanies exclusions: it grants nothing.
+SELF_TESTED_CASES = [
+    ("no receipt or build", ["self-tested"], "roadmap/work", "main", [], True),
+    ("failed legacy build, no receipt", ["self-tested"], "roadmap/work", "main", [status("FAILURE")], True),
+    (
+        "failed obsolete receipt",
+        ["self-tested"],
+        "roadmap/work",
+        "main",
+        [status("FAILURE"), {"context": "self-tested/1", "state": "FAILURE"}],
+        True,
+    ),
+    ("full-lint excluded", ["self-tested", "full-lint"], "roadmap/work", "main", [], False),
+    ("lint-repair label excluded", ["self-tested", "lint-repair"], "roadmap/work", "main", [], False),
+    ("case-insensitive full-lint", ["SELF-TESTED", "Full-Lint"], "roadmap/work", "main", [], False),
+    ("lint-repair branch excluded", ["self-tested"], "lint-repair/work", "main", [], False),
+    ("non-main base excluded", ["self-tested"], "roadmap/work", "release", [], False),
+    ("receipt without label excluded", [], "roadmap/work", "main", [], False),
+]
+
 
 def main():
     fails = 0
@@ -106,6 +128,32 @@ def main():
         f, s = pr(rollup, FORK), pr(rollup, SAME)
         ok = (f.build_success, f.build_failed) == (s.build_success, s.build_failed)
         print(f"[{'OK ' if ok else 'XX '}] owner-invariant {str(rollup):64} fork==same={ok}")
+        if not ok:
+            fails += 1
+    for label, labels, branch, base, rollup, want_local in SELF_TESTED_CASES:
+        if not want_local:
+            rollup = [status("FAILURE"), {"context": "self-tested/1", "state": "SUCCESS"}]
+        p = tc.PRInfo.from_json(
+            {
+                "number": 1,
+                "headRefName": branch,
+                "baseRefName": base,
+                "labels": [{"name": name} for name in labels],
+                "statusCheckRollup": rollup,
+            }
+        )
+        want_failed = any(c.get("context") == "build" and c.get("state") == "FAILURE" for c in rollup)
+        ok = (
+            p.self_tested == want_local
+            and p.review_ready == want_local
+            and not p.build_success
+            and p.build_failed == want_failed
+            and p.needs_ci_repair == (want_failed and not want_local)
+        )
+        print(
+            f"[{'OK ' if ok else 'XX '}] self-tested {label:38} "
+            f"review_ready={p.review_ready} build_success={p.build_success} needs_ci_repair={p.needs_ci_repair}"
+        )
         if not ok:
             fails += 1
     print(f"\n{'PASS' if not fails else 'FAIL'}: {fails} case mismatch(es)")

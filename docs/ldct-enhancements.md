@@ -11,6 +11,12 @@ Install with:
 uv tool install --force git+https://github.com/ldct/TauCetiWorker@ldct/enhancements
 ```
 
+## Dependency pins
+
+Dependency pins (TauCetiReview, TauCetiTools) and queue admission's self-tested
+policy follow upstream; this branch no longer carries its own pins. Explicit
+`TAUCETI_REVIEW_SOURCE` engine overrides remain unchanged.
+
 ## Included changes
 
 - OAuth token renewal sends an explicit User-Agent (Cloudflare rejects urllib's default).
