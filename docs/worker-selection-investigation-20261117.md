@@ -107,3 +107,31 @@ If a worker-side mitigation is needed, retain qualified newer evidence or a
 bounded per-head stale-selection suppression without masking new heads or
 contests. Do not bypass the pre-launch duplicate-review check, first-refusal
 policy or quota guards. No fix or deployment was performed in this investigation.
+
+## Authorized repair
+
+The worker now remembers a successful forced comment read that contradicts the
+compact metadata. A versioned, service/repository/PR/facts-bound sidecar contains
+only a fingerprint and timestamp, not a verdict. For the same disproved
+projection, later rounds omit that PR's compact seed and read its mirrored
+issue/review histories normally, including contests. Within-process comment
+memoization is cleared at that pass boundary.
+
+The hint expires after the existing metadata backstop (30 minutes by default).
+Changed compact facts immediately restore the ordinary optimized path.
+New heads, new contests and deleted scoreboards remain discoverable; failed
+reads cannot establish a hint or authorize a review from stale disk evidence.
+This is not blanket negative caching and does not change quotas or admission.
+It repairs contradictions exposed by forced metadata reads, not every possible
+unselected or contest-only stale projection.
+
+`tests/review_survey_mismatch.py` covers multi-process rounds, same-instance
+passes, new heads/contests, deletion, failed reads, corrected projections,
+namespace boundaries, corruption/expiry/clock skew and direct-source isolation.
+Ten relevant worker suites pass with the installed production Python/dependency
+environment; lint/format checks pass for the changed Python files.
+
+The upstream service repair is being prepared separately in
+`/home/exedev/TauCetiTools`. Shared-service deployment/admin credentials are not
+available on this VM, so a local worker repair must not be reported as a
+production deployment or database repair of that service.
