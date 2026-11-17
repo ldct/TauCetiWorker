@@ -256,3 +256,74 @@ churn but did **not** resolve the fleet's larger starvation problem.
 This audit made no fleet, dependency, credential, admission or policy changes
 and no LLM/provider probes. The obsolete gate remains installed. Evidence is
 retained under `/home/exedev/worker-checkins/audits/20261117T044700Z/`.
+
+### 05:05 UTC: dependency refresh activated live
+
+The operator authorized updating dependencies. Commit
+`d5cb481036152f77785ededaebe2e611f2982ac9` updates the package and source shim
+to Tools `e4ed3eab96457b7425b494b0ea1952319f1d12d6` and the package's Review
+dependency to `04517015e663937bbfbd67c1bc4030ab8a67cba0`.
+These form a coherent upstream pair: that latest Review revision explicitly
+requires Tools `e4ed3eab`, which includes the persistent-declaration fix.
+Attempting Tools HEAD `3dcc24c` with that Review pin correctly failed dependency
+resolution because of conflicting Git URLs; no override was forced.
+The ignored local `uv.lock` was regenerated in accordance with repository
+conventions. The configured OAuth-patched `TAUCETI_REVIEW_SOURCE` was not changed.
+
+Dependency testing exposed a separate authority boundary: the queue also called
+Tools' `accepted()` assuming it required a receipt. Its use was replaced with an
+explicit exact-PR/current-head successful receipt plus requested-label check,
+preserving existing queue authority rather than granting admission from a
+review-scheduling declaration. Negative receipt and label tests were added,
+and the queue policy digest versions this gate. The earlier stale-projection
+regression module is now also registered in `tests/run-all`.
+
+Validation:
+
+- Exact resolved environment: scheduling, compact/direct parity, all 16
+  stale-projection tests and 113 queue admission/adapter/planning/state tests pass.
+- Full suite: **207 modules passed, four failed**. All four failed modules
+  (`activity`, `activity_costs`, `activity_incremental`,
+  `queue_repair_experiment`) also fail with the old dependency environment on
+  an immutable archive of the pre-update commit. Activity assertion sets vary
+  between runs; this is not a claim of identical failures or a completely green
+  suite. The artifact-cleanup assertion fails identically.
+- Ruff lint/format, dependency compatibility, wheel content hashes, CLI help
+  and existing-state-root/subprocess inheritance checks pass.
+- Independent review found no blocker in the dependency/authority changes or
+  versioned live activation.
+
+At **05:05:10 UTC**, the three global CLI launchers were atomically switched
+to a separately installed, committed wheel and resolved dependencies:
+
+```text
+/home/exedev/.local/share/tauceti-worker/releases/20261117-dependencies/
+```
+
+Launchers explicitly retain the existing data root through
+`TAUCETI_LEGACY_DATA_ROOT`. The old uv tool environment and its state were
+**not replaced or deleted**; it intentionally still contains the old dependency
+metadata and is not the active CLI environment. Existing round interpreters
+were not interrupted. Deployment receipts, launcher rollback targets, wheel
+hashes, resolved requirements and test evidence are retained at:
+
+```text
+/home/exedev/worker-checkins/repairs/20261117T050510Z-dependencies/
+```
+
+By **05:06:43 UTC**, all four review workers were active, running the new
+versioned interpreter against their original isolated homes and state. New
+survey rounds reported **791 review candidates**, selected actual reviews
+(including #42701, #42550 and #40701), and reached successful model output.
+The earlier two stale-projection safeguards remained active. Manager and
+dashboard stayed active with zero restarts, four Claude review/zero build
+targets, admissions enabled, and no fault or drain.
+
+At **05:07:31 UTC**, the first newly admitted round finished successfully:
+slot 4 reviewed #40701, published its output, reported engine exit code zero,
+and returned normally while the other three reviews continued. The existing
+bounded-notification lookup warning did not invalidate publication. The
+activation receipt records no active rounds at the exact swap instant
+(admissions were never paused); no round was interrupted by deployment.
+The successful new publication, interpreter-path verification and preserved
+state confirm useful work rather than merely an increased candidate count.
