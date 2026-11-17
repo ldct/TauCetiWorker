@@ -188,6 +188,10 @@ the deployment receipt directory above.
 
 ### Why the repaired fleet was still idle at 04:41 UTC
 
+**Superseded as a fleet-wide eligibility explanation by the audit below.**
+These were the only candidates surviving the installed, outdated readiness gate,
+not the only PRs reviewable under current upstream policy.
+
 Recent rounds consistently report two real review candidates, both deferred
 by the existing **20-minute** previous-reviewer preference. Offline replay of
 the cached survey with production counters identifies #38091 (preferred
@@ -197,3 +201,58 @@ Progress remains not due (6.8 hours against an eight-hour cadence), and this
 fleet is review/progress-only. GitHub is unblocked, services are active and
 there is no manager fault. Fixing the two false candidates did not remove
 reviewer-affinity waits or guarantee continuous useful completions.
+
+### 04:47 UTC: outdated self-tested policy hides hundreds of reviews
+
+The operator challenged the assumption that the large open inventory contained
+only two reviewable PRs. A full read-only eligibility replay establishes a
+second, larger local starvation cause: installed TauCetiTools is pinned to
+`7a565ff35a63599e715611e4fecfb2f5c74d698d`, whose
+`self_tested.accepted()` still requires a successful `self-tested/<PR>` receipt
+on the current head.
+
+Upstream commit `def9021ac89df2b3f9b3db992817510def87a567`, dated
+**November 15, 2026, 23:26:47 UTC**, changed that function to accept the persistent
+declaration for review scheduling without the old receipt. Admission consumers
+separately validate membership and source scope; this scheduling signal is not
+merge authority. The local worker already delegates this decision to Tools,
+so an outdated dependency changes eligibility without any worker source diff.
+
+Snapshot revision **9865918**, observed November 17 at 04:46:46 UTC, contains
+3,180 open PRs (inventory verified at 04:30:20 UTC). Replay used the actual
+installed `classify_survey`, read-only production counters, known stale
+scoreboard corrections for #38720/#38767, and no pending-publication receipts:
+
+| Same snapshot and counters | Installed policy | Current upstream `accepted()` |
+| --- | ---: | ---: |
+| Review candidates | 2 | 836 |
+| Offered after reviewer affinity | 0 | 833 |
+| `awaiting-review` candidates | 0 | 728 |
+
+There are 743 `awaiting-review` PRs in this later snapshot; all fail the
+installed readiness predicate. With the current upstream scheduling signal,
+728 are actionable and 15 already have completed current-head reviews without
+new contests. The earlier bounded sample had 738 such PRs; the count increased
+during the live audit. Results agree across all inspected worker counter
+directories. No error-budget or contest-cap suppression explains the missing
+834 candidates.
+
+The total is a **cached-survey counterfactual, not 836 independently verified
+live GitHub histories**. A bounded direct GitHub batch checked eight sample
+heads, labels and commit-status histories: all matched their mirrored heads,
+all carried `self-tested`, four had no statuses and four had failed legacy
+build statuses. Complete direct issue-comment histories independently confirm:
+
+- #41885: current head `f5407ff74682d68e1942d504f3082102a302d5cb`;
+  its only scoreboard describes older head
+  `61a10db9872a25228f463566a54818292327b001`.
+- #43458: current head `48740881997591507a7094d6f5b63e1d2d490d02`;
+  no issue comments or scoreboard.
+
+Thus lack of reviewable work was not established and is contradicted by both
+the policy replay and direct examples. The first repair stopped stale-candidate
+churn but did **not** resolve the fleet's larger starvation problem.
+
+This audit made no fleet, dependency, credential, admission or policy changes
+and no LLM/provider probes. The obsolete gate remains installed. Evidence is
+retained under `/home/exedev/worker-checkins/audits/20261117T044700Z/`.
