@@ -185,3 +185,15 @@ thread actions, zero publication failures. Its existing rubric-drift and
 notification-unsubscribe warnings remain separate carryovers, not part of
 this repair. Post-deployment state and per-slot verification are retained in
 the deployment receipt directory above.
+
+### Why the repaired fleet was still idle at 04:41 UTC
+
+Recent rounds consistently report two real review candidates, both deferred
+by the existing **20-minute** previous-reviewer preference. Offline replay of
+the cached survey with production counters identifies #38091 (preferred
+reviewer `chrisflav`, window ends 04:52:04 UTC) and #43228 (`kim-em`, ends
+04:54:33 UTC). No review is immediately available to `ldct` under that policy.
+Progress remains not due (6.8 hours against an eight-hour cadence), and this
+fleet is review/progress-only. GitHub is unblocked, services are active and
+there is no manager fault. Fixing the two false candidates did not remove
+reviewer-affinity waits or guarantee continuous useful completions.
