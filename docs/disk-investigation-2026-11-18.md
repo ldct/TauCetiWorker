@@ -238,3 +238,16 @@ state, global draining false).
 
 Detailed execution reports were saved in `/tmp/tauceti-cleanup-executed-20261118.json`
 and `/tmp/tauceti-authorized-cleanup-result.json`. No source behavior changed.
+
+## 04:03 UTC scheduled monitoring follow-up
+
+- Read-only check: services active, no manager fault/restarts or new warning
+  journal entries; 16 published review rounds since 03:30:24, zero failures.
+- Root remains 82% used / 7.1G free after authorized cleanup; memory ample.
+- GitHub admission is independently blocked (04:00:20 personal core 2154,
+  reserve 1800 plus pending 1200; App observations still incomplete/stale).
+- Two rounds from 03:12 and 03:17 persistently reselect already-published PRs;
+  final-64-KiB samples contain 40 and 39 unchanged skips respectively. Fresh
+  updates show churn, not hung inference. Authorized investigation is needed
+  for wasted GitHub traffic and stale App telemetry; neither work nor guards
+  were changed. Full quota/authentication findings are in the external log.
