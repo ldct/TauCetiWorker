@@ -104,3 +104,18 @@ new-work threshold. Existing rounds remained active; future admissions may wait
 again. No large temporary Git pack files were found in that snapshot.
 Further authorized retention cleanup or additional disk capacity is needed for
 sustained headroom. No additional live caches or historical backups were removed.
+
+## Scheduled monitoring follow-up — 2026-11-18 02:02 UTC
+
+Root disk usage has returned to 95% (2.2G available), below the previously
+observed 5.9 GiB admission threshold. No cleanup or operational changes were
+performed during this monitoring check. Additional authorized retention cleanup
+or capacity is needed for sustained admissions.
+
+The 02:01:08 state snapshot shows five running reviews and two slots waiting for
+GitHub budget. Since the 01:31:13 snapshot, 27 review rounds completed and posted;
+the latest was PR #43700 at 01:59:47. Services remain active with no manager fault.
+GitHub personal core headroom is below reserve plus pending allocations; App
+quota telemetry remains stale/incomplete. Progress planning again failed on the
+invalid Source-PR citation for `f0bc86b0073f` at 01:45:53. These issues were reported,
+not repaired, within the scheduled monitoring authorization.
