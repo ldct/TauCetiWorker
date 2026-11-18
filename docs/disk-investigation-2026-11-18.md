@@ -264,3 +264,17 @@ and `/tmp/tauceti-authorized-cleanup-result.json`. No source behavior changed.
   reselection churn merits authorized investigation. No operational changes,
   cleanup, provider probes or interruptions performed. Full findings appended
   to `/home/exedev/worker-checkins/LOG.md`.
+
+## 05:03 UTC scheduled monitoring follow-up
+
+- Services healthy, no manager fault; root 80% / 7.8G free, memory ample.
+- Targets remain zero (unchanged by monitoring), global drain false. Both
+  lingering rounds ended naturally at 04:50:49 / 04:54:46 as no-work after
+  approximately 99 / 97 minutes of already-published review reselection.
+  No active or stranded rounds; no fresh useful publication since 04:01:46.
+- Personal GitHub routing unblocked; App telemetry still stale/incomplete.
+  Investigate reselection churn before restoring capacity; confirm zero
+  targets only if unintended. Cached model usage is stale; Claude access
+  expiry is near but refresh metadata exists, not evidence of auth failure.
+- Monitoring only: no fleet, guard, credential, deployment or work changes.
+  Full check-in recorded in `/home/exedev/worker-checkins/LOG.md`.
