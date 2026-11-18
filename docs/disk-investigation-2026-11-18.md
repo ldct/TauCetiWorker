@@ -73,3 +73,18 @@ references immediately before any authorized deletion.
   may interrupt work or simply force expensive re-fetches.
 
 No source behavior changed; this document records the investigation.
+
+## Authorized cleanup — 01:32 UTC
+
+The user authorized removing abandoned test directories and checking workers.
+Removed exactly the ten previously inventoried `/tmp/queue-repair-task-*`
+directories after checking `lsof` and process cwd/root/file-descriptor references.
+Reclaimed 2,788,483,072 allocated bytes (2.60 GiB). Root availability rose from
+4.2G to 6.8G, reducing utilization from 89% to 82%.
+
+Before cleanup, selected worker logs showed exit 76 because only 4.1 GiB was
+free; their disk guard requires 5.9 GiB free and automatically retries.
+Both services were active, manager fault empty, GitHub budget unblocked.
+No targets, admissions, guards, credentials, or active work changed.
+Workers were left to resume on their existing retry deadlines (01:33–01:36),
+without a restart or quota/disk-guard bypass.
