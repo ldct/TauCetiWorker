@@ -88,3 +88,19 @@ Both services were active, manager fault empty, GitHub budget unblocked.
 No targets, admissions, guards, credentials, or active work changed.
 Workers were left to resume on their existing retry deadlines (01:33–01:36),
 without a restart or quota/disk-guard bypass.
+
+### Post-cleanup verification — 01:35–01:36 UTC
+
+Automatic retries resumed: review #43270 completed and published at 01:35:45
+(run `20261118T013337.482246143-bc46121b`, engine exit 0).
+At 01:35:52 three rounds were running, manager fault remained empty, and GitHub
+budget was unblocked. The publication log confirmed a scoreboard and thread
+posted with zero posting failures. Both services remained active.
+
+However, this is not a durable disk-pressure resolution: resumed worker activity
+grew runtime state from approximately 9.5G to 12G, and checkouts from 7.2G to
+7.4G. By 01:36 available space had dropped to 4.9G, again below the 5.9 GiB
+new-work threshold. Existing rounds remained active; future admissions may wait
+again. No large temporary Git pack files were found in that snapshot.
+Further authorized retention cleanup or additional disk capacity is needed for
+sustained headroom. No additional live caches or historical backups were removed.
