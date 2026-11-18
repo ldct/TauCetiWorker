@@ -119,3 +119,47 @@ GitHub personal core headroom is below reserve plus pending allocations; App
 quota telemetry remains stale/incomplete. Progress planning again failed on the
 invalid Source-PR citation for `f0bc86b0073f` at 01:45:53. These issues were reported,
 not repaired, within the scheduled monitoring authorization.
+
+## Cleanup options investigation — 02:03–02:05 UTC
+
+User requested looking for cleanup opportunities. Investigation and the installed
+collector's `tauceti cleanup --all-data-roots --dry-run` only; no files deleted,
+timers installed, fleet changes, or running work interrupted.
+
+Prioritized options (allocated sizes; concurrent work makes totals fluctuate):
+
+1. Run the installed, lock-aware cleanup collector. Dry-run reported 45,376
+   eligible paths, no errors, and four protected worker states. This count is
+   **not a byte estimate**: output caps path samples at 100. Existing queued
+   discarded recovery trees number 1,711 and occupy approximately 139 MiB.
+   The hourly `tauceti-cleanup` timer/unit is absent. Installing it is a separate
+   operational change requiring approval; the collector already exists in the
+   deployed runtime, so running it does not require a code deployment.
+2. Retire September 26 rollback archives under
+   `~/.local/share/taucetiui/backups/`: 688 MiB across the old standalone Codex
+   and installed-worker backups. This sacrifices those rollback artifacts;
+   obtain approval and verify no open/reference use before deletion.
+3. Apply a historical dashboard diagnostic retention policy. Logs older than
+   seven days occupy approximately 565 MiB; supervisor metadata older than seven
+   days occupies approximately 488 MiB. These are proposed candidates, not yet
+   verified disposable: exclude active supervisors and preserve any required
+   historical run/recovery records. Total dashboard logs/metadata are about
+   1.2 GiB, spread across hundreds of thousands of files.
+4. Investigate disabled worker slots 08/full-01: checkout allocation is roughly
+   178/507 MiB respectively, plus 117/116 MiB of state. Do not remove entire
+   states without checking retained paid work and recovery references; prefer
+   the application's collector over manual deletion.
+
+Largest ongoing consumers are not simple stale logs: approximately 7.7 GiB of
+worker checkouts, 13 GiB of state, including about 4 GiB of isolated review caches
+and 3.5 GiB of progress data. Current review scratch trees can each consume
+~694 MiB transiently. Do not indiscriminately delete live caches, Git objects,
+retained progress publications, or the Lean toolchain. Shared/hardlinked files
+also mean independently measured directory sizes cannot always be added.
+
+Root free space fluctuated between roughly 2 and 3 GiB during observation;
+small log/archive cleanup alone is unlikely to provide durable >5.9 GiB
+admission headroom. Five rounds remained active, manager fault empty; PR #39079
+published at 02:04:12. Recommend an approved native cleanup pass first, then
+explicit archive/diagnostic retention decisions, with capacity or a separate
+cache-sharing/retention improvement if pressure returns.
