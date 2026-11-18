@@ -1,0 +1,75 @@
+# Disk investigation — November 18, 2026, 01:25–01:29 UTC
+
+Read-only investigation; no cleanup, Git maintenance, deployment, admission,
+credential, or worker changes.
+
+## Findings
+
+Root is 40G, with approximately 34G used and 4.2G available (89%).
+This improved from the 01:03 check-in's 3.0G available (93%) without intervention
+from this investigation. The precise cause of that recovery was not captured.
+
+Largest consumers (`du -x`, rounded binary units):
+
+| Consumer | Allocated space |
+| --- | ---: |
+| Installed worker runtime | 17G |
+| Lean v4.35.0-rc3 toolchain | 3.0G |
+| `/tmp` | 3.0G |
+| Dashboard data, logs, supervisors, backups | 2.2G |
+| Shared Codex installation/cache | 1.4G |
+| `/usr` | 4.2G |
+
+The installed worker runtime is under
+`~/.local/share/uv/tools/tauceti/lib/python3.12/site-packages/tauceti_worker/`,
+not the 113M source checkout at `~/TauCetiWorker`.
+
+Its main consumers are:
+
+- `checkouts/`: 7.2G across seven regular worker checkouts and an old full-worker
+  checkout. A sampled regular checkout contains 445M of source and 609M of Git
+  data. These are not simply application binaries.
+- `state/`: approximately 9.5G. File-level allocation accounting splits this into
+  4.12 GiB of per-worker progress clones, 3.58 GiB of review caches/state, and
+  2.67 GiB of other worker state (including isolated homes and package caches).
+  These figures are approximate during concurrent work and may count hard links
+  differently from a single `du` traversal.
+- Worker logs: 233M.
+
+Recent activity is consistent with increased multi-worker Git/cache use, not
+only log growth. Files modified since 00:30 include hundreds of MiB in worker
+03, 06, and 07 checkouts, multiple review Git caches, and progress clones.
+New Git packs include 162M packs in workers 03 and 06 at 00:58/01:03 and a 321M
+pack in worker 07 at 01:09. Modification-time accounting measures current file
+size, **not net growth**; no before/after directory inventory exists to attribute
+the entire earlier free-space drop. Live targets at the preceding check had
+changed externally from one Claude reviewer to six Codex plus one Claude.
+
+## Confirmed test leftovers
+
+Ten `/tmp/queue-repair-task-*` trees occupy 2,788,483,072 bytes (2.60 GiB).
+Nine have top-level modification dates of November 11; one November 17.
+No matching queue-repair test process appeared in the process snapshot.
+These predate the latest half-hour disk spike.
+
+`tests/queue_repair_task.py` creates its module-level root with
+`tempfile.mkdtemp(prefix="queue-repair-task-")`, creates substantial nested test
+repositories, and ends with `unittest.main` without root-level cleanup.
+This explains why repeated test runs leave these directories behind.
+They are the clearest cleanup candidates, subject to checking open files and
+references immediately before any authorized deletion.
+
+## Other observations and next steps
+
+- Dashboard data includes 688M of historical backups, 652M of logs, 604M of
+  supervisor data, and 263M of run records.
+- Memory is healthy: approximately 13Gi available.
+- `lsof +L1` shows a deleted dashboard executable held open, only about 12M;
+  it does not explain the pressure and does not warrant interrupting service.
+- First cleanup candidate: the 2.60 GiB test leftovers, after authorization and
+  final liveness checks. Fix test-root lifecycle separately to prevent recurrence.
+- Review retention for old dashboard backups and obsolete worker state next.
+  Do not delete live Git/review/progress caches indiscriminately; removing them
+  may interrupt work or simply force expensive re-fetches.
+
+No source behavior changed; this document records the investigation.
