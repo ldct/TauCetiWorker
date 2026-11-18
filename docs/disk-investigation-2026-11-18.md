@@ -251,3 +251,16 @@ and `/tmp/tauceti-authorized-cleanup-result.json`. No source behavior changed.
   updates show churn, not hung inference. Authorized investigation is needed
   for wasted GitHub traffic and stale App telemetry; neither work nor guards
   were changed. Full quota/authentication findings are in the external log.
+
+## 04:32 UTC scheduled monitoring follow-up
+
+- Services healthy; root improved to 80% used / 7.8G free, memory ample.
+- All fleet targets are now zero, changed externally; global drain false.
+  Two existing rounds continue after 74–79 minutes, repeatedly reselecting
+  already-published reviews (40 skips in each bounded log sample).
+- One additional publication (#43721, 04:01:46), no failures since the prior
+  snapshot. GitHub personal routing recovered; App quota metadata stays stale.
+- Operator confirmation is needed if zero targets were unintended; persistent
+  reselection churn merits authorized investigation. No operational changes,
+  cleanup, provider probes or interruptions performed. Full findings appended
+  to `/home/exedev/worker-checkins/LOG.md`.
