@@ -278,3 +278,17 @@ and `/tmp/tauceti-authorized-cleanup-result.json`. No source behavior changed.
   expiry is near but refresh metadata exists, not evidence of auth failure.
 - Monitoring only: no fleet, guard, credential, deployment or work changes.
   Full check-in recorded in `/home/exedev/worker-checkins/LOG.md`.
+
+## 05:32 UTC scheduled monitoring follow-up
+
+- Services healthy, zero restarts, empty fault; root stable at 80% / 7.8G
+  free, memory ample. All targets still zero, global drain false, no active
+  or newly updated rounds since previous check; latest useful publication
+  remains #43721 at 04:01:46 (successful API log verified).
+- Personal GitHub routing unblocked; App observations remain stale/incomplete.
+  Model usage caches are stale. Claude access metadata expired at 05:03:27
+  with refresh token present; idle expiry alone does not prove auth failure.
+- Confirm zero targets if unintended; investigate prior reselection churn and
+  alternative-routing telemetry before restoring capacity. No operational
+  changes, provider probes, cleanup or interruptions. Full check-in appended
+  to `/home/exedev/worker-checkins/LOG.md`.
