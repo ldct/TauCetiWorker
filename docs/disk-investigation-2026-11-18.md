@@ -200,3 +200,41 @@ still stale/incomplete. A sampled long-running round repeatedly checks already
 published work and reselects, rather than hanging in inference; investigate
 selection churn if sustained. Services active, no restarts/faults, memory ample.
 No cleanup, deployment, credential or operational changes made.
+
+## User-authorized cleanup execution — 03:49–03:52 UTC
+
+User approved the native cleanup and then all previously suggested cleanup
+categories. No timer installation, fleet changes, code deployment, guard bypass,
+service restart, credential change, or work interruption was performed.
+
+- `tauceti cleanup --all-data-roots` completed with no errors: 45,380 eligible
+  paths removed, three states protected, recovery discarded queue emptied.
+  Recorded free space changed from 5,199,028,224 to 5,582,802,944 bytes; concurrent
+  worker activity means this delta is not an exact reclaimed-byte total.
+- Removed both explicitly inventoried September 26 rollback backup directories,
+  after checking process cwd/root/fd/cmdline references and open file identities.
+  Their files occupied 721,346,560 allocated bytes (688 MiB).
+- Removed 249,748 historical supervisor/log files occupying 1,037,295,616
+  allocated bytes (989 MiB). Eligible groups required a terminal supervisor
+  result, files older than seven days, no open file descriptors, and no run ID
+  in the current API snapshot. Existing supervisor lifetime locks were acquired
+  nonblocking before removal. Run history under `runs/`, recent diagnostics,
+  active supervisors and worker recovery/publication state were preserved.
+- Checked disabled slots 08/full-01 under the native round lock, confirming no
+  instance owner and idle API state. Used native source-preserving `evict_tree`
+  rather than manual recursive deletion. Both checkouts were protected because
+  additional Git refs require retention; full-01 also has untracked source.
+  Its disposable `.lake` cache was removed. Both source checkouts and worker
+  states remain intact; no safety decision was overridden.
+
+Verification at 03:51:39 UTC: root 82% used, 7.1G available, above the observed
+5.9 GiB admission threshold. Manager/dashboard active, manager fault empty,
+three rounds active with fresh log updates. PR #43678 published at 03:50:20;
+selected log confirms engine rc=0 and zero posting failures. GitHub admission
+budget is still blocked independently of disk. Targets changed externally during
+cleanup from six to three Codex reviewers plus one Claude reviewer; this cleanup
+did not change targets or admissions (one excess slot finishing in draining
+state, global draining false).
+
+Detailed execution reports were saved in `/tmp/tauceti-cleanup-executed-20261118.json`
+and `/tmp/tauceti-authorized-cleanup-result.json`. No source behavior changed.
