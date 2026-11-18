@@ -163,3 +163,15 @@ admission headroom. Five rounds remained active, manager fault empty; PR #39079
 published at 02:04:12. Recommend an approved native cleanup pass first, then
 explicit archive/diagnostic retention decisions, with capacity or a separate
 cache-sharing/retention improvement if pressure returns.
+
+## Scheduled follow-up — 02:34 UTC
+
+Monitoring only; no cleanup or operational changes. Root has 3.8G available
+(90% used), improved from 2.2G at the preceding check but still below the
+previously observed 5.9 GiB automatic new-work threshold. No new disk refusals
+in this interval: 36 reviews completed and published since the 02:01:08
+snapshot, latest #41223 at 02:31:05. At 02:31:07 four Codex rounds were running
+and three enabled slots waited for the shared GitHub budget. Services active,
+no restarts or manager fault, memory ample. Personal GraphQL reserve currently
+blocks new admissions; App quota observations remain stale/incomplete. Cleanup
+and retention options above remain pending authorization; no guard bypassed.
