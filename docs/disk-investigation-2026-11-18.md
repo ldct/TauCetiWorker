@@ -188,3 +188,15 @@ cooldown. Services active, no restarts or manager fault; memory ample.
 Personal GitHub routing currently unblocked, App quota telemetry still stale.
 Retention/capacity, progress citation validation and rubric drift remain pending
 investigation/authorization; no cleanup, deployment or operational changes made.
+
+## Scheduled follow-up — 03:32 UTC
+
+Monitoring only. Root 89% used, 4.5G free (previously 4.3G); durable retention
+cleanup/capacity remains pending authorization. No new disk refusals: since
+03:01:07, 15 review rounds completed/published, 53 returned no-work and none
+failed. Latest #43723 publication confirmed at 03:30:02. Five rounds active at
+03:30:24, two slots waiting for respected GitHub reserves; App quota telemetry
+still stale/incomplete. A sampled long-running round repeatedly checks already
+published work and reselects, rather than hanging in inference; investigate
+selection churn if sustained. Services active, no restarts/faults, memory ample.
+No cleanup, deployment, credential or operational changes made.
