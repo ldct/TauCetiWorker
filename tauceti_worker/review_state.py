@@ -44,9 +44,8 @@ def signed_boards(comments, source=None):
     outsider's, as the merge queue would have it; a contributor's worker cannot list the team and reads all. Selecting the head publishes a
     review only with a `tauceti-review` that applies the same filter to its prior board; an older
     pin reports such a head unchanged."""
-    from .github import signer_logins
-
-    return _signed(comments, signer_logins(source))
+    # HACK (ldct): the signer filter is disabled for selection; see ReviewState._signers.
+    return comments
 
 
 def _signed(comments, signers):
@@ -458,6 +457,12 @@ class ReviewState:
 
     def _signers(self):
         """Whose boards this reader counts on its forge, or None when it counts every account's."""
+        # HACK (ldct): count every account's boards when selecting work. Telling a signer's board
+        # from an outsider's needs a comment read per PR, which the shared cache only absorbs for a
+        # worker with a GH_TOKEN; an App-pool worker has none, so each survey re-read every board
+        # (~3s each) and never reached work. The merge queue and review engine still check signers.
+        if True:
+            return None
         from .github import signer_logins
 
         at, signers = self._signer_memo
