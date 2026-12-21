@@ -6,6 +6,9 @@ invalidate scoreboard caches, and charge contest counters; genuine engine failur
 Historical outboxes are never walked, read, modified, or uploaded by the worker.
 """
 
+import _isolated_state  # noqa: F401  (first: see tests/_isolated_state.py)
+
+# isort: split
 import contextlib
 import os
 import socket
@@ -141,6 +144,7 @@ def test_review_lifecycle(root, bubble, contest, historical):
         host_engine = stack.enter_context(patch.object(wu, "run_to_logfile", return_value=0))
         bubble_engine = stack.enter_context(patch.object(wu, "review_in_bubble", return_value=0))
         stack.enter_context(patch.object(wu, "me", return_value="tester"))
+        stack.enter_context(patch.object(wu, "review_roadmap", return_value=[]))
         stack.enter_context(patch.object(wu, "log", logs.append))
         stack.enter_context(patch.object(wu, "warn_red", warns.append))
         # These switches formerly selected different host sync subprocess paths. Neither may

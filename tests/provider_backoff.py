@@ -15,6 +15,9 @@ straight back into the same limit: the in-process loop back-off never sees it. P
 Exit 0 = all assertions hold; 1 = a mismatch.
 """
 
+import _isolated_state  # noqa: F401  (first: see tests/_isolated_state.py)
+
+# isort: split
 import os
 import sys
 import tempfile

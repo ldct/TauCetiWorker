@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """The hard remaining-quota reserve defaults to 10% and is configurable end to end."""
 
+import _isolated_state  # noqa: F401  (first: see tests/_isolated_state.py)
+
+# isort: split
 import os
 import sys
 import tempfile

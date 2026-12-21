@@ -6,6 +6,9 @@ found by one bounded scan, and a one-minute per-repository scan throttle. Mute o
 never cached: every posted review can re-subscribe the account, so each review still PUTs.
 """
 
+import _isolated_state  # noqa: F401  (first: see tests/_isolated_state.py)
+
+# isort: split
 import hashlib
 import json
 import multiprocessing

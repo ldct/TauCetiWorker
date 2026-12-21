@@ -2176,7 +2176,7 @@ def preflight(cfg: Config, opts: RoundOpts) -> None:
     needs_host_build = any(
         (not _bubble(s, opts))
         for s in WORK_TASKS
-        if want(opts.only, s) and s not in ("review", "overlap-scan", "progress")
+        if s not in ("review", "overlap-scan", "progress") and want(opts.only, s)
     )
     if needs_host_build:
         from .agents import lake_cache_max_revs

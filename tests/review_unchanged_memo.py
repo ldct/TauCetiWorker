@@ -130,7 +130,6 @@ with tempfile.TemporaryDirectory() as tmp:
         patch.object(wu.time, "strftime", return_value="fixed"),
         patch.object(wu, "run_to_logfile", side_effect=engine),
         patch.object(wu, "me", return_value="tester"),
-        patch.object(wu, "_sync_review_outbox", return_value=0),
         patch.object(activity, "emit"),
     ):
         round = Round("w")

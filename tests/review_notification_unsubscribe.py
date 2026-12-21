@@ -7,6 +7,9 @@ disabled (tests/github_notifications.py covers sharing). All GitHub requests and
 calls are mocked.
 """
 
+import _isolated_state  # noqa: F401  (first: see tests/_isolated_state.py)
+
+# isort: split
 import json
 import os
 import subprocess
@@ -241,9 +244,7 @@ def worker(state, raises=False):
 
 def test_review_lifecycle():
     wu = tc.work_units
-    saved = {
-        name: getattr(wu, name) for name in ("run_to_logfile", "review_in_bubble", "me", "log")
-    }
+    saved = {name: getattr(wu, name) for name in ("run_to_logfile", "review_in_bubble", "me", "log")}
     logs = []
     wu.run_to_logfile = lambda *args: 0
     wu.review_in_bubble = lambda *args, **kwargs: 0

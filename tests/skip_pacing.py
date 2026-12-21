@@ -1,5 +1,8 @@
 """$TAUCETI_SKIP_PACING launches the pinned agent with no usage read."""
 
+import _isolated_state  # noqa: F401  (first: see tests/_isolated_state.py)
+
+# isort: split
 import os
 import sys
 from pathlib import Path

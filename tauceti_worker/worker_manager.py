@@ -299,6 +299,8 @@ def _pacing_environment(spec: dict, inherited=None) -> dict:
         if spec.get(name) is not None:
             values[variable] = spec[name]
     return values
+
+
 def _quota_reserve(value, where: str) -> float | None:
     """The hard remaining-quota floor, checked at the configuration boundary like _pace."""
     if value is None:

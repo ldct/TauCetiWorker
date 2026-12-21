@@ -480,6 +480,7 @@ class GlobalMaintenance(unittest.TestCase):
             self.assertFalse(peer_claims.hinted("github:one/project", "rebase", 7, HEAD, now=1001))
             self.assertFalse(peer_claims.hinted("forgejo:one/project", "rebase", 7, HEAD, now=1000 + 601))
             self.assertFalse(peer_claims.hinted("forgejo:one/project", "rebase", 7, HEAD, now=0))
+
     def test_automatic_authoring_applies_backpressure_per_area(self):
         # Two of ours in Full; the aggregate limit of 2 is reached but Free has capacity.
         mine = [row(900, "Full")["pr"], row(901, "Full")["pr"], row(902, "Free", author="peer")["pr"]]
