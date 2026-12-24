@@ -252,6 +252,23 @@ class Fetch(Fixture):
     def attempts(self):
         return sum(call.startswith("cache get") for call in self.calls())
 
+    def test_host_lazy_refuses_full_fallback_before_fetch(self):
+        with (
+            patch.dict(os.environ, TAUCETI_HOST_LAZY_BUILD="1"),
+            patch.object(lazy, "check_headroom", return_value=None),
+        ):
+            result = self.verify(stage="build", policy="bump")
+        self.assertEqual(result["incomplete_reason"], "full-build-required")
+        self.assertFalse((self.root / ".lake/calls").exists())
+
+    def test_host_lazy_defers_on_low_disk(self):
+        with (
+            patch.dict(os.environ, TAUCETI_HOST_LAZY_BUILD="1"),
+            patch.object(lazy, "check_headroom", return_value="low"),
+        ):
+            result = self.verify(stage="build")
+        self.assertEqual(result["incomplete_reason"], "resource-pressure")
+
     def test_no_published_outputs_is_incomplete_and_builds_nothing(self):
         os.environ["FIXTURE_CACHE"] = "miss"
         result = self.verify(stage="build", lazy_build=True)

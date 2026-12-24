@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -47,9 +48,24 @@ class _More(Exception):
     """The header runs past the bytes read so far."""
 
 
+def check_headroom(root: Path, env: dict) -> str | None:
+    """Preserve the review worker's headroom on the checkout and Lake filesystems."""
+    for path in (root, Path(env.get("LAKE_CACHE_DIR") or root)):
+        while not path.exists() and path.parent != path:
+            path = path.parent
+        free = shutil.disk_usage(path).free
+        if free < 16 * 2**30:
+            return f"lazy host build: {free / 2**30:.1f} GiB free on {path}; need 16 GiB"
+    return None
+
+
 def requested(flag: bool = False, environ=None) -> bool:
     environ = os.environ if environ is None else environ
-    return bool(flag) or environ.get("TAUCETI_VERIFY_LAZY_BUILD", "").strip().lower() in TRUTHY
+    return (
+        bool(flag)
+        or environ.get("TAUCETI_HOST_LAZY_BUILD") == "1"
+        or environ.get("TAUCETI_VERIFY_LAZY_BUILD", "").strip().lower() in TRUTHY
+    )
 
 
 def max_revs(environ=None) -> str:
