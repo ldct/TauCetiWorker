@@ -372,7 +372,8 @@ class Verification:
         self.root, self.state = root.resolve(), state.resolve()
         self.base_arg, self.policy = base, policy
         self.lint_modules = lint_modules
-        self.lazy_build = lazy_build
+        self.host_lazy = os.environ.get("TAUCETI_HOST_LAZY_BUILD") == "1"
+        self.lazy_build = lazy_build or self.host_lazy
         self.lazy = None  # The build phase's plan and, once it has run, its jobs (see prepare_lazy_build)
         self.requested = list(STAGES) if stage == "all" else [stage]
         self.reuse = reuse
@@ -420,6 +421,8 @@ class Verification:
         print(message, file=sys.stderr, flush=True)
 
     def watch(self):
+        if self.host_lazy and (reason := lazy.check_headroom(self.root, os.environ)):
+            raise Incomplete(reason, reason="resource-pressure")
         if self.watched and time.monotonic() - self.last_watch >= self.watch_interval:
             started = time.monotonic()
             changed = stamps(self.watched) != self.watched or source_names(self.root, self.base) != self.watch_names
@@ -785,6 +788,8 @@ class Verification:
                 plan = lazy.Plan(
                     "full", "the installed TauCetiTools cannot scope the module-system audit", plan.changed
                 )
+            if self.host_lazy and plan.mode != "lazy":
+                raise Incomplete(f"lazy host refuses a full build: {plan.reason}", reason="full-build-required")
             self.lazy = dict(plan=plan)
         return self.lazy["plan"]
 

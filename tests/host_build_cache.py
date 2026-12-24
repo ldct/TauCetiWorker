@@ -151,6 +151,24 @@ elif args[0]=='rev-list': print('b'*40+'\\n'+'c'*40)
     assert launched[0][1]["env"].get(agents.PR_CACHE_INSTALLED) == "1"  # the agent's wrapper skips its fetch
     print("[OK] TauCeti's cache fetched before launch in the selected workspace, Mathlib never")
 
+    lazy_env = dict(TAUCETI_HOST_LAZY_BUILD="1", TAUCETI_VERIFY_HELPER="1", TAUCETI_SHARED_ARTIFACTS="1")
+    with patch("tauceti_worker.verification_lazy.check_headroom", return_value=None):
+        rc, records, output = run("rebase", **lazy_env)
+        assert rc == 0 and len(launched) == 1, output
+        assert len(records) == 3 and all("--mappings-only" in r["args"] for r in records)
+        child = launched[0][1]["env"]
+        assert child["TAUCETI_VERIFY_LAZY_BUILD"] == "1" and agents.PR_CACHE_INSTALLED not in child
+        assert child["TAUCETI_SHARED_ARTIFACTS"] == "0"
+        for override in (
+            {"TAUCETI_VERIFY_POLICY": "bump"},
+            {"TAUCETI_VERIFY_HELPER": "0"},
+            {"TAUCETI_SELF_TESTED": "1"},
+            {"LAKE_ARTIFACT_CACHE": "0"},
+        ):
+            rc, records, _ = run(**(lazy_env | override))
+            assert rc == 75 and not launched and not records
+    print("[OK] opt-in lazy host fetches only maps for PR and main; incompatible rounds defer")
+
     rc, records, _ = run("Mathlib-fail")
     assert rc == 0 and len(launched) == 1 and not any(r["label"] == "Mathlib" for r in records)
     for label in ("TauCeti",):
@@ -613,6 +631,17 @@ with tempfile.TemporaryDirectory() as tmp:
     assert moved.returncode == 1 and "pin no longer matches" in moved.stderr, moved
     assert lake("exe", "cache", "get", view=False).stdout.strip() == "real-lake exe cache get"
     assert lake("build", "Foo").stdout.strip() == "real-lake build Foo"
+    with patch.dict(os.environ, TAUCETI_HOST_LAZY_BUILD="1"):
+        for view in (True, False):
+            assert lake("build", "local-lint", view=view).stdout.strip() == "real-lake build local-lint"
+            for args in (
+                ["build", "--iofail"], ["build", "local-lint", "TauCeti"], ["build", "local-lint-extra"],
+                ["test"], ["lint"], ["cache", "get"],
+            ):
+                blocked = lake(*args, view=view)
+                assert blocked.returncode == 1 and not blocked.stdout, blocked
+            assert lake("build", "--iofail", "+TauCeti.A", view=view).returncode == 0
+            assert lake("cache", "get", "--mappings-only", view=view).returncode == 0
     # On a pin the shared build does not carry (a rebase round before it integrates main),
     # every lake command is refused rather than compiling that Mathlib privately.
     behind = lake("build", "Foo", pin="def")

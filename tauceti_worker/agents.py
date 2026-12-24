@@ -866,11 +866,13 @@ def local_verification(policy: str, bubble: bool = False) -> str:
         )
     python = "/usr/bin/python3" if bubble else sys.executable
     helper = f'"{python}" "{wrapper_bin(bubble)}/tauceti-verify"'
-    return self_tested_guidance(policy) + (
+    lazy_host = not bubble and os.environ.get("TAUCETI_HOST_LAZY_BUILD") == "1"
+    build = "a scoped lazy build" if lazy_host else "the full `lake build --iofail`"
+    return ("" if lazy_host else self_tested_guidance(policy)) + (
         "### Local verification\n"
         f"Run `{helper}` synchronously after the last edit or integration. "
         f"The worker's local actual-source scope policy is `{policy}`. "
-        "The helper runs cheap source guards, the full `lake build --iofail`, fast changed-file axiom checks, "
+        f"The helper runs cheap source guards, {build}, fast changed-file axiom checks, "
         "module-system, lint and shim-expiry phases. It prints `scope:`, phase exits and a durable receipt path. "
         "For diagnosis, use `--stage build|axioms|module-system|lint|shim-expiry`; final verification uses all stages. "
         "Exact-input phase receipts avoid repeated successful work; use `--no-reuse` only to investigate evidence. "
@@ -1364,7 +1366,15 @@ def run_agent_host(
     and no canonical-store passes. Worker rounds never pass it."""
     global _LAST_AGENT_FAILURE
     profile = _authoring_profile(profile)
-    if (
+    if cache_note and host_caches and os.environ.get("TAUCETI_HOST_LAZY_BUILD") == "1":
+        prompt += (
+            "\n\nDisk-limited host: Mathlib is shared read-only. TauCeti cache maps only; the verification "
+            "helper downloads dependencies on demand. Use the helper for verification. Do not run cache "
+            "fetches, lake update, whole-library builds, test or lint, or apply self-tested. If "
+            "TAUCETI_PR_CACHE_MISS=1 integrate current main before building. If the Mathlib pin differs "
+            "from the shared view or the helper reports incomplete, stop and report; do not fall back."
+        )
+    elif (
         cache_note
         and TAUCETI_CACHE_SERVICE
         and any((cwd / name).is_file() for name in ("lakefile.toml", "lakefile.lean"))
@@ -2021,6 +2031,19 @@ def host_build_cache_context(cwd: Path, env: dict, logdir: Path, *, cache_wait: 
 
     defaults(env)
     env.pop(PR_CACHE_INSTALLED, None)  # set again only by this round's own successful fetch
+    if env.get("TAUCETI_HOST_LAZY_BUILD") == "1":
+        from .verification_lazy import check_headroom
+
+        if env.get("TAUCETI_VERIFY_HELPER") != "1" or env.get("TAUCETI_SELF_TESTED") == "1":
+            raise BuildCacheUnavailable("lazy host builds require TAUCETI_VERIFY_HELPER=1 and self-tested off")
+        if env.get("TAUCETI_VERIFY_POLICY", "ordinary") != "ordinary":
+            raise BuildCacheUnavailable("lazy host builds defer policies requiring full verification")
+        if not TAUCETI_CACHE_SERVICE or env.get("LAKE_ARTIFACT_CACHE", "1").lower() in _LAKE_FALSE:
+            raise BuildCacheUnavailable("lazy host builds require the TauCeti cache service and Lake caching")
+        if reason := check_headroom(cwd, env):
+            raise BuildCacheUnavailable(reason)
+        env["TAUCETI_VERIFY_LAZY_BUILD"] = "1"
+        env["TAUCETI_SHARED_ARTIFACTS"] = "0"
     if not any((cwd / name).is_file() for name in ("lakefile.toml", "lakefile.lean")):
         yield
         return
@@ -2173,6 +2196,12 @@ def prepare_host_build_caches(cwd: Path, env: dict, logdir: Path, *, report=None
 
 def _prepare_host_build_caches(cwd: Path, env: dict, logdir: Path, *, report=None) -> None:
     from . import expanded_cache
+
+    if env.get("TAUCETI_HOST_LAZY_BUILD") == "1":
+        # Preserve both revision lookups and dependency checks without entering the
+        # shared pool's expansion / hydration path, even for a warm host.
+        warm_host_build_caches(cwd, env, logdir, report=report)
+        return
 
     prefix = json.loads(env.get("TAUCETI_SHARED_MATHLIB_VIEW", "[]"))
     wait = None
@@ -2412,6 +2441,9 @@ def warm_host_build_caches(cwd: Path, env: dict, logdir: Path, *, report=None) -
     from . import build_cache_wait
 
     base = ["lake", "cache", "get", "--service", TAUCETI_CACHE_SERVICE, "--repo", TAUCETI]
+    maps_only = env.get("TAUCETI_HOST_LAZY_BUILD") == "1"
+    if maps_only:
+        base.append("--mappings-only")
     result = fetch("TauCeti", [*base, f"--max-revs={max_revs}"])
     if result == "workspace-error":
         return
@@ -2464,7 +2496,8 @@ def warm_host_build_caches(cwd: Path, env: dict, logdir: Path, *, report=None) -
     # The agent's `lake` (scripts/lake-guard.py) answers its own `lake cache get` as done from here
     # on. Run with this round's private LAKE_CACHE_DIR, that fetch would rewrite every mapping the
     # preparation expanded back to an archive, and Lake would unpack a private copy of each module.
-    env[PR_CACHE_INSTALLED] = "1"
+    if not maps_only:
+        env[PR_CACHE_INSTALLED] = "1"
 
 
 def bubble_cmd() -> list[str]:

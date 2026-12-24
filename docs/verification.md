@@ -78,7 +78,26 @@ installed Tools cannot scope it (their `module-system --help` does not list `--s
 older audit would fail on every module the lazy build left unrestored), and, without any fetch, when the round's
 TauCeti outputs are already installed from a shared store (`TAUCETI_PR_CACHE_INSTALLED=1`: the worker
 has them, and a fetch here would write private copies). A change outside `TauCeti/` fetches and builds
-nothing. Fleet hosts keep the eager fetch and whole-library build.
+nothing. Fleet hosts default to the eager fetch and whole-library build.
+
+### Disk-limited host authoring (opt-in)
+
+On a dedicated host authoring worker set `TAUCETI_HOST_LAZY_BUILD=1`,
+`TAUCETI_VERIFY_HELPER=1` and `TAUCETI_SELF_TESTED=0`. Do not set these globally for
+queue, Bubble or maintenance workers. Use ordinary authoring tasks only. The worker
+keeps the shared Mathlib view, fetches only maps for the checkout and main, and
+does not advertise an installed shared TauCeti build. The verification helper
+selects the lazy plan automatically. The Lake wrapper refuses eager cache fetches
+and whole-library build, test and lint commands; use `lake build +TauCeti.Example`
+for targeted diagnostics.
+
+Policies requiring full verification defer before agent launch. If verification
+cannot plan a scoped build, it returns incomplete (`full-build-required`) instead
+of falling back. Send such work to a normal worker. Preparation checks for 16 GiB
+free on the checkout and Lake cache filesystems; the helper rechecks during
+verification and stops with `resource-pressure` below that floor. This is not a
+quota: shared Mathlib preparation, direct agent commands and concurrent writes
+can consume space between checks. Existing eager artifacts are not deleted.
 
 A failed fetch is incomplete verification, never a failure and never a compile of the library from
 scratch: `cache-miss` when no revision within `N` has published outputs, `cache-service` when Lake

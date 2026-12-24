@@ -135,6 +135,18 @@ def main(real, wrapper, args):
             file=sys.stderr,
         )
         return 1
+    if os.environ.get("TAUCETI_HOST_LAZY_BUILD") == "1":
+        options = args[: args.index("--")] if "--" in args else args
+        if fetch(args, words) and "--mappings-only" not in options:
+            print("Lazy host: use the verification helper, not an eager cache fetch.", file=sys.stderr)
+            return 1
+        if command and command[0] in {"build", "test", "lint"} and not (
+            # The verifier builds its checker in a separate Batteries-only project.
+            args == ["build", "local-lint"]
+            or (command[0] == "build" and command[1:] and all(t.startswith("+") for t in command[1:]))
+        ):
+            print("Lazy host: use the verification helper or explicit +Module targets.", file=sys.stderr)
+            return 1
     if (
         os.environ.get("TAUCETI_PR_CACHE_INSTALLED") == "1"
         and fetch(args, words)
